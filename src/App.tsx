@@ -179,7 +179,11 @@ export default function App() {
             )}
 
             {activeTab === 'annual-plan' && (
-              <AnnualPlanView lang={lang} data={computedData} sheetUrl={DEFAULT_SHEET_URL} />
+              <AnnualPlanView
+                lang={lang}
+                data={computedData}
+                sheetUrl={rawData.meta?.spreadsheetUrl || DEFAULT_SHEET_URL}
+              />
             )}
 
             {activeTab === 'iqa-car' && <IqaCarView lang={lang} data={computedData} />}

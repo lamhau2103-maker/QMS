@@ -133,6 +133,7 @@ export interface QmsApiPayload {
   meta: {
     title: string;
     weekly: string;
+    spreadsheetUrl?: string;
   };
   annualPlan: {
     items: AnnualPlanItem[];

@@ -4,14 +4,15 @@ export const DEFAULT_API_URL =
   "https://script.google.com/macros/s/AKfycbx1v2gEBFwJmUWo_qLtRduFn8e3oHGn_KzYKJ3OlQXIpcNqJ5kA-fDmWAM_aQDkYg7EGQ/exec";
 
 export const DEFAULT_SHEET_URL =
-  "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit";
+  "https://docs.google.com/spreadsheets/d/1x8o_J5WWT3-S6aPrtDsWmPiNhyVWmj1KeV2wCqJe1Uw/edit";
 
 export const FALLBACK_QMS_DATA: QmsApiPayload = {
   "status": "success",
   "updatedAt": "2026-12-02T05:55:32.950Z",
   "meta": {
     "title": "QMS VN 2027",
-    "weekly": "WEEKLY 1/52"
+    "weekly": "WEEKLY 1/52",
+    "spreadsheetUrl": "https://docs.google.com/spreadsheets/d/1x8o_J5WWT3-S6aPrtDsWmPiNhyVWmj1KeV2wCqJe1Uw/edit"
   },
   "annualPlan": {
     "items": [
