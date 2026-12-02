@@ -1,0 +1,6 @@
+{
+  "name": "QMS VN 2027 — Thái Việt Corporation",
+  "description": "Hệ thống quản trị chất lượng QMS VN 2027 Thái Việt Corporation: theo dõi kế hoạch năm, đánh giá IQA, CAR Log, 10 điều khoản NC và chứng nhận GCN thời gian thực.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
