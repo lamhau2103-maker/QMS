@@ -820,7 +820,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               <BarChart
                 key={gradeChartKey}
                 data={gradeBarData}
-                margin={{ top: 36, right: 4, left: 4, bottom: 30 }}
+                margin={{ top: 24, right: 4, left: 4, bottom: 30 }}
                 barCategoryGap="24%"
                 onClick={(state) => {
                   if (typeof state?.activeLabel === 'string') {
@@ -1000,30 +1000,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                       }
                       const cx = x + width / 2;
                       return (
-                        <g className="pointer-events-none">
-                          <text
-                            x={cx}
-                            y={y - 16}
-                            textAnchor="middle"
-                            fill="#0F172A"
-                            fontSize={12}
-                            fontWeight={800}
-                            className="font-mono-num"
-                          >
-                            {item.pct}%
-                          </text>
-                          <text
-                            x={cx}
-                            y={y - 5}
-                            textAnchor="middle"
-                            fill="#64748B"
-                            fontSize={9.5}
-                            fontWeight={600}
-                            className="font-mono-num"
-                          >
-                            {item.count} {farmsUnit}
-                          </text>
-                        </g>
+                        <text
+                          x={cx}
+                          y={y - 8}
+                          textAnchor="middle"
+                          fill="#0F172A"
+                          fontSize={12}
+                          fontWeight={800}
+                          className="font-mono-num pointer-events-none"
+                        >
+                          {item.pct}%
+                        </text>
                       );
                     }}
                   />
