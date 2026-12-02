@@ -14,15 +14,6 @@ import { Language } from './i18n/translations';
 
 const LANG_STORAGE_KEY = 'qms_vn_2027_lang';
 
-function formatTimeHHMMSS(date: Date): string {
-  return date.toLocaleTimeString('vi-VN', {
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
-
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
     try {
@@ -55,8 +46,6 @@ export default function App() {
   const [apiUrl, setApiUrl] = useState<string>(DEFAULT_API_URL);
   const [rawData, setRawData] = useState<QmsApiPayload>(FALLBACK_QMS_DATA);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
-  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
-  const [syncSource, setSyncSource] = useState<'live' | 'fallback'>('fallback');
 
   const [filters, setFilters] = useState<GlobalFilters>({
     farmGroup: 'all',
@@ -78,8 +67,6 @@ export default function App() {
       const json = (await response.json()) as QmsApiPayload;
       if (json && json.annualPlan && json.iqaSummary && json.gcnCertificates) {
         setRawData(json);
-        setSyncSource('live');
-        setLastSyncTime(formatTimeHHMMSS(new Date()));
         if (json.meta?.weekly) {
           setFilters((prev) => ({ ...prev, weekly: json.meta.weekly }));
         }
@@ -88,8 +75,6 @@ export default function App() {
       }
     } catch {
       setRawData((prev) => prev || FALLBACK_QMS_DATA);
-      setSyncSource('fallback');
-      setLastSyncTime(formatTimeHHMMSS(new Date()));
     } finally {
       setIsSyncing(false);
     }
@@ -164,10 +149,9 @@ export default function App() {
             filters={filters}
             onUpdateFilter={handleUpdateFilter}
             data={computedData}
-            lastSyncTime={lastSyncTime}
             isSyncing={isSyncing}
-            syncSource={syncSource}
             apiUrl={apiUrl}
+            sheetUrl={rawData.meta?.spreadsheetUrl || DEFAULT_SHEET_URL}
             onRefresh={() => fetchQmsData(apiUrl)}
             onSaveApiUrl={handleSaveApiUrl}
             onLogout={handleLogout}

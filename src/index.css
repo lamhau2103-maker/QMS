@@ -125,6 +125,44 @@
   transform: translateY(-2px);
 }
 
+/* Fluid Elastic Reflow on Hover (Overview Dashboard) */
+.elastic-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: stretch;
+}
+
+@media (min-width: 768px) {
+  .elastic-row-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .elastic-row {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .elastic-card {
+    flex: var(--elastic-grow, 1) 1 0%;
+    min-width: 0;
+    min-height: var(--elastic-min-h, 0px);
+    transition:
+      flex-grow 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      min-height 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: flex-grow, min-height;
+  }
+}
+
+.elastic-card-expanded {
+  z-index: 15;
+}
+
 /* 3D Juicy Inner Tile & Button Surfaces */
 .juicy-tile {
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.92) 0%, rgba(241, 247, 255, 0.78) 100%);
@@ -220,7 +258,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bokeh-orb,
-  .animate-shake {
+  .animate-shake,
+  .elastic-card {
     animation: none !important;
+    transition: none !important;
   }
 }

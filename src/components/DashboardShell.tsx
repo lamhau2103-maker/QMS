@@ -3,6 +3,7 @@ import {
   BarChart3,
   CalendarCheck2,
   ClipboardCheck,
+  ExternalLink,
   FileBadge2,
   LayoutDashboard,
   LightbulbOff,
@@ -30,10 +31,9 @@ interface DashboardShellProps {
   filters: GlobalFilters;
   onUpdateFilter: (patch: Partial<GlobalFilters>) => void;
   data: ComputedQmsData;
-  lastSyncTime: string | null;
   isSyncing: boolean;
-  syncSource: 'live' | 'fallback';
   apiUrl: string;
+  sheetUrl?: string;
   onRefresh: () => void;
   onSaveApiUrl: (newUrl: string) => void;
   onLogout: () => void;
@@ -48,10 +48,9 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   filters,
   onUpdateFilter,
   data,
-  lastSyncTime,
   isSyncing,
-  syncSource,
   apiUrl,
+  sheetUrl,
   onRefresh,
   onSaveApiUrl,
   onLogout,
@@ -213,65 +212,48 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Header */}
-        <header className="sticky top-0 z-20 px-4 sm:px-6 pt-4 pb-3 bg-[#edf4ff]/82 backdrop-blur-md border-b border-white/70">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+        {/* Single-Row Compact Top Header + Slim Filter Strip */}
+        <header className="sticky top-0 z-20 px-4 sm:px-6 pt-2.5 pb-1.5 bg-[#edf4ff]/86 backdrop-blur-md border-b border-white/75">
+          <div className="flex items-center justify-between gap-3">
             {/* Left Brand + Page Title */}
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden p-2 rounded-xl glass-card text-slate-700 cursor-pointer"
+                className="lg:hidden p-1.5 rounded-xl glass-card text-slate-700 cursor-pointer shrink-0"
               >
-                <Menu className="w-5 h-5" />
+                <Menu className="w-4 h-4" />
               </button>
 
-              {/* Header Brand Mark */}
-              <div className="hidden sm:flex items-center justify-center w-14 h-11 rounded-2xl bg-gradient-to-b from-white to-slate-50 shadow-[0_10px_22px_-6px_rgba(30,64,175,0.22),inset_0_2px_2px_rgba(255,255,255,1),inset_0_-2px_4px_rgba(148,163,184,0.18)] border border-white p-1.5 shrink-0">
+              {/* Compact Header Brand Mark */}
+              <div className="hidden sm:flex items-center justify-center w-11 h-8 rounded-xl bg-gradient-to-b from-white to-slate-50 shadow-[0_6px_14px_-4px_rgba(30,64,175,0.2),inset_0_1.5px_1.5px_rgba(255,255,255,1)] border border-white p-1 shrink-0">
                 <ThaiVietLotusSvg className="w-full h-full" />
               </div>
 
-              <div className="min-w-0">
-                <h1 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+              <div className="min-w-0 flex flex-col justify-center">
+                <h1 className="font-display text-base sm:text-lg font-extrabold text-slate-900 leading-tight truncate">
                   {activeNav.label}
                 </h1>
-                <div className="text-xs text-slate-500 flex items-center gap-2 truncate">
-                  <span className="font-bold text-[#E1251B]">Thai Viet Corporation</span>
-                  <span aria-hidden="true">·</span>
+                <div className="text-[11px] text-slate-500 flex items-center gap-1.5 truncate leading-tight">
                   <span className="font-semibold text-slate-700">{t.shell.systemName}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{filters.weekly}</span>
+                  <span aria-hidden="true">•</span>
+                  <span className="font-mono-num">{filters.weekly}</span>
                 </div>
               </div>
             </div>
 
-            {/* Right Language Switcher, Sync Status & Controls */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
-              <LanguageSwitcher lang={lang} onChangeLang={onChangeLang} theme="light" />
-
-              <div className="text-xs text-slate-600 px-3 py-1.5 rounded-xl bg-white/70 border border-white/90 whitespace-nowrap">
-                {isSyncing ? (
-                  <span className="font-medium text-blue-700">{t.shell.syncing}</span>
-                ) : lastSyncTime ? (
-                  <span>
-                    {t.shell.syncedAt}{' '}
-                    <strong className="font-mono-num text-slate-900">{lastSyncTime}</strong>
-                    {syncSource === 'fallback' && (
-                      <span className="text-amber-700 ml-1">{t.shell.fallbackTag}</span>
-                    )}
-                  </span>
-                ) : (
-                  <span>{t.shell.notSynced}</span>
-                )}
-              </div>
+            {/* Top-Right Compact Action Cluster */}
+            <div className="flex items-center gap-2 shrink-0">
+              <LanguageSwitcher lang={lang} onChangeLang={onChangeLang} theme="light" compact />
 
               <button
                 onClick={onRefresh}
                 disabled={isSyncing}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl juicy-btn-blue disabled:opacity-60 text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                title={t.shell.refreshBtn}
+                aria-label={t.shell.refreshBtn}
+                className="h-8 w-8 rounded-xl juicy-btn-blue disabled:opacity-60 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span>{t.shell.refreshBtn}</span>
               </button>
 
               <button
@@ -281,25 +263,26 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 }}
                 aria-label={t.shell.apiModalTitle}
                 title={t.shell.apiModalTitle}
-                className="h-9 w-9 rounded-xl glass-card flex items-center justify-center text-slate-700 hover:text-blue-700 transition-colors cursor-pointer shrink-0"
+                className="h-8 w-8 rounded-xl glass-card flex items-center justify-center text-slate-700 hover:text-blue-700 transition-colors cursor-pointer shrink-0"
               >
-                <Settings className="w-4 h-4" />
+                <Settings className="w-3.5 h-3.5" />
               </button>
 
               <button
                 onClick={onLogout}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-gradient-to-b from-slate-800 to-slate-950 hover:from-slate-700 hover:to-slate-900 text-white text-xs font-semibold shadow-[0_10px_20px_-6px_rgba(15,23,42,0.5),inset_0_1.5px_1px_rgba(255,255,255,0.22)] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                title={t.shell.logoutBtn}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-xl bg-gradient-to-b from-slate-800 to-slate-950 hover:from-slate-700 hover:to-slate-900 text-white text-[11px] font-semibold shadow-[0_8px_16px_-6px_rgba(15,23,42,0.5),inset_0_1px_1px_rgba(255,255,255,0.22)] transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <LightbulbOff className="w-3.5 h-3.5 text-amber-300" />
-                <span>{t.shell.logoutBtn}</span>
+                <LightbulbOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="hidden sm:inline">{t.shell.logoutBtn}</span>
               </button>
             </div>
           </div>
 
-          {/* Synchronized Global Filter Ribbon */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          {/* Slim Synchronized Global Filter Ribbon */}
+          <div className="mt-2 pt-1.5 pb-1.5 border-t border-white/60 flex flex-wrap items-center justify-between gap-2">
             {/* Farm Group Segmented Switch */}
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl juicy-tile">
+            <div className="flex flex-wrap items-center gap-1 p-0.5 rounded-xl juicy-tile">
               {(
                 [
                   { id: 'all', label: t.shell.allFarms45 },
@@ -310,7 +293,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 <button
                   key={opt.id}
                   onClick={() => onUpdateFilter({ farmGroup: opt.id })}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
                     filters.farmGroup === opt.id
                       ? 'juicy-btn-blue text-white'
                       : 'text-slate-600 hover:text-slate-900'
@@ -322,13 +305,13 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
             </div>
 
             {/* Region & PIC Selectors */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/75 border border-white/90">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-white/75 border border-white/90">
                 {(['all', 'North', 'Central', 'South'] as RegionFilter[]).map((reg) => (
                   <button
                     key={reg}
                     onClick={() => onUpdateFilter({ region: reg })}
-                    className={`px-2.5 py-1 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
                       filters.region === reg
                         ? 'bg-slate-900 text-white'
                         : 'text-slate-600 hover:text-slate-900'
@@ -343,7 +326,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 value={filters.pic}
                 onChange={(e) => onUpdateFilter({ pic: e.target.value })}
                 aria-label={t.shell.allPics}
-                className="h-9 px-3 rounded-xl bg-white/85 border border-white/90 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 shadow-xs"
+                className="h-7 px-2.5 rounded-xl bg-white/85 border border-white/90 text-[11px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 shadow-xs"
               >
                 <option value="all">{t.shell.allPics}</option>
                 {data.picList.map((pic) => (
@@ -357,10 +340,10 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">{children}</main>
+        <main className="flex-1 px-4 sm:px-6 pt-4 pb-6 max-w-[1600px] w-full mx-auto">{children}</main>
       </div>
 
-      {/* API Configuration Modal */}
+      {/* API & Google Sheet Configuration Modal */}
       {apiModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-4"
@@ -397,6 +380,22 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                   className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-xs font-mono-num text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                 />
               </div>
+
+              {sheetUrl && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-600 truncate">{sheetUrl}</span>
+                  <a
+                    href={sheetUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:text-emerald-800 whitespace-nowrap shrink-0"
+                  >
+                    <span>{t.annualPlan.openSheetBtn}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"

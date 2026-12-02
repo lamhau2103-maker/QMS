@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -33,6 +33,30 @@ import {
   Language,
   TRANSLATIONS,
 } from '../i18n/translations';
+
+type WidgetId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'w6' | 'w7' | 'w8' | 'w9' | 'w10';
+
+const ROW1_WEIGHTS: Record<'default' | 'w1' | 'w2' | 'w3', [number, number, number]> = {
+  default: [5, 4, 3],
+  w1: [7.6, 2.4, 2.0],
+  w2: [2.8, 7.0, 2.2],
+  w3: [3.4, 2.8, 5.8],
+};
+
+const ROW2_WEIGHTS: Record<'default' | 'w4' | 'w5' | 'w6', [number, number, number]> = {
+  default: [5, 4, 3],
+  w4: [7.6, 2.4, 2.0],
+  w5: [2.7, 7.1, 2.2],
+  w6: [3.4, 2.8, 5.8],
+};
+
+const ROW3_WEIGHTS: Record<'default' | 'w7' | 'w8' | 'w9' | 'w10', [number, number, number, number]> = {
+  default: [5, 2, 2, 3],
+  w7: [7.4, 1.4, 1.4, 1.8],
+  w8: [3.7, 3.8, 1.8, 2.7],
+  w9: [3.7, 1.8, 3.8, 2.7],
+  w10: [3.0, 1.5, 1.5, 6.0],
+};
 
 interface OverviewDashboardProps {
   lang: Language;
@@ -156,36 +180,105 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   const clauseTitles = CLAUSE_TITLES_I18N[lang];
   const categoryLabels = CATEGORY_LABELS_I18N[lang];
 
+  // Fluid Elastic Reflow on Hover with 180ms hoverIntent
+  const [hoveredWidget, setHoveredWidget] = useState<WidgetId | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
+  const leaveTimerRef = useRef<number | null>(null);
+
+  const clearHoverTimers = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (leaveTimerRef.current !== null) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearHoverTimers, [clearHoverTimers]);
+
+  const handleCardEnter = useCallback(
+    (id: WidgetId) => {
+      clearHoverTimers();
+      hoverTimerRef.current = window.setTimeout(() => {
+        setHoveredWidget(id);
+      }, 180);
+    },
+    [clearHoverTimers]
+  );
+
+  const handleCardLeave = useCallback(
+    (id: WidgetId) => {
+      clearHoverTimers();
+      leaveTimerRef.current = window.setTimeout(() => {
+        setHoveredWidget((prev) => (prev === id ? null : prev));
+      }, 70);
+    },
+    [clearHoverTimers]
+  );
+
+  const row1Key: 'default' | 'w1' | 'w2' | 'w3' =
+    hoveredWidget === 'w1' || hoveredWidget === 'w2' || hoveredWidget === 'w3'
+      ? hoveredWidget
+      : 'default';
+  const row2Key: 'default' | 'w4' | 'w5' | 'w6' =
+    hoveredWidget === 'w4' || hoveredWidget === 'w5' || hoveredWidget === 'w6'
+      ? hoveredWidget
+      : 'default';
+  const row3Key: 'default' | 'w7' | 'w8' | 'w9' | 'w10' =
+    hoveredWidget === 'w7' ||
+    hoveredWidget === 'w8' ||
+    hoveredWidget === 'w9' ||
+    hoveredWidget === 'w10'
+      ? hoveredWidget
+      : 'default';
+
+  const row1Weights = ROW1_WEIGHTS[row1Key];
+  const row2Weights = ROW2_WEIGHTS[row2Key];
+  const row3Weights = ROW3_WEIGHTS[row3Key];
+
+  const elasticStyle = (grow: number, isExpanded: boolean, expandedMinH = 345): React.CSSProperties =>
+    ({
+      '--elastic-grow': grow,
+      '--elastic-min-h': isExpanded ? `${expandedMinH}px` : '0px',
+    }) as React.CSSProperties;
+
   // Donut Data for Widget 10
   const gcnDonutItems = useMemo(
     () => [
       {
         key: 'validOver1Yr' as GcnStatusFilter,
         name: t.w10Legend.validOver1Yr,
+        fullName: t.w10LegendFull.validOver1Yr,
         value: data.gcnSummary.validOver1Yr,
         color: '#2563EB',
       },
       {
         key: 'expiring6to12m' as GcnStatusFilter,
         name: t.w10Legend.expiring6to12m,
+        fullName: t.w10LegendFull.expiring6to12m,
         value: data.gcnSummary.expiring6to12m,
         color: '#06B6D4',
       },
       {
         key: 'expiringUnder6m' as GcnStatusFilter,
         name: t.w10Legend.expiringUnder6m,
+        fullName: t.w10LegendFull.expiringUnder6m,
         value: data.gcnSummary.expiringUnder6m,
         color: '#F59E0B',
       },
       {
         key: 'expiredCount' as GcnStatusFilter,
         name: t.w10Legend.expiredCount,
+        fullName: t.w10LegendFull.expiredCount,
         value: data.gcnSummary.expiredCount,
         color: '#EF4444',
       },
       {
         key: 'outdated6mUpdate' as GcnStatusFilter,
         name: t.w10Legend.outdated6mUpdate,
+        fullName: t.w10LegendFull.outdated6mUpdate,
         value: data.gcnSummary.outdated6mUpdate,
         color: '#8B5CF6',
       },
@@ -299,21 +392,49 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [data.clauses, clauseTitles, t.w5ClausePrefix]
   );
 
+  // Monthly totals for PIC stream chart expanded labels
+  const picWorkloadWithTotal = useMemo(
+    () =>
+      data.picWorkloadMonths.map((m) => ({
+        ...m,
+        total: m.nhung + m.quyen + m.ladarat,
+      })),
+    [data.picWorkloadMonths]
+  );
+
   // Radial burst rays for Widget 8
   const burstRays = useMemo(() => Array.from({ length: 36 }, (_, i) => i * 10), []);
   const planCompletionPct =
     data.totalPlanCount > 0 ? Math.round((data.totalActualCount / data.totalPlanCount) * 100) : 0;
+
+  const isW1Expanded = hoveredWidget === 'w1';
+  const isW2Expanded = hoveredWidget === 'w2';
+  const isW3Expanded = hoveredWidget === 'w3';
+  const isW4Expanded = hoveredWidget === 'w4';
+  const isW5Expanded = hoveredWidget === 'w5';
+  const isW6Expanded = hoveredWidget === 'w6';
+  const isW7Expanded = hoveredWidget === 'w7';
+  const isW8Expanded = hoveredWidget === 'w8';
+  const isW9Expanded = hoveredWidget === 'w9';
+  const isW10Expanded = hoveredWidget === 'w10';
 
   return (
     <div className="space-y-5">
       {/* =================================================================
           ROW 1 (3 WIDGETS): Annual Plan | IQA Before/After | Quick Control & Calendar
       ================================================================== */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+      <div className="elastic-row">
         {/* Widget 1: Plan vs Actual Area Chart + Category Progress */}
-        <section className="xl:col-span-5 glass-card rounded-3xl p-5 flex flex-col justify-between">
+        <section
+          onMouseEnter={() => handleCardEnter('w1')}
+          onMouseLeave={() => handleCardLeave('w1')}
+          style={elasticStyle(row1Weights[0], isW1Expanded, 355)}
+          className={`elastic-card glass-card rounded-3xl p-5 flex flex-col justify-between ${
+            isW1Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
           <div className="flex items-start justify-between gap-3 mb-3">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w1Title}</h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {t.w1SubPrefix}{' '}
@@ -332,11 +453,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center flex-1">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center flex-1 min-w-0">
             {/* 12-Month Area Line Chart */}
-            <div className="sm:col-span-7 h-[205px]">
+            <div
+              className="sm:col-span-7 min-w-0 transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{ height: isW1Expanded ? 250 : 205 }}
+            >
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data.monthlyPlanVsActual} margin={{ top: 8, right: 6, left: -24, bottom: 0 }}>
+                <AreaChart
+                  data={data.monthlyPlanVsActual}
+                  margin={{ top: isW1Expanded ? 20 : 8, right: 10, left: -24, bottom: 0 }}
+                >
                   <defs>
                     <linearGradient id="planAreaGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#2563EB" stopOpacity={0.34} />
@@ -350,7 +477,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.22)" />
                   <XAxis
                     dataKey="month"
-                    tick={{ fontSize: 10, fill: '#64748B' }}
+                    tick={{ fontSize: isW1Expanded ? 11 : 10, fill: '#64748B' }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -372,7 +499,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                     strokeWidth={2.4}
                     fillOpacity={1}
                     fill="url(#planAreaGrad)"
-                  />
+                  >
+                    {isW1Expanded && (
+                      <LabelList
+                        dataKey="plan"
+                        position="top"
+                        fill="#1D4ED8"
+                        fontSize={10}
+                        fontWeight={700}
+                      />
+                    )}
+                  </Area>
                   <Area
                     type="monotone"
                     dataKey="actual"
@@ -381,20 +518,36 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                     strokeWidth={2.2}
                     fillOpacity={1}
                     fill="url(#actualAreaGrad)"
-                  />
+                  >
+                    {isW1Expanded && (
+                      <LabelList
+                        dataKey="actual"
+                        position="bottom"
+                        fill="#0891B2"
+                        fontSize={10}
+                        fontWeight={700}
+                      />
+                    )}
+                  </Area>
                 </AreaChart>
               </ResponsiveContainer>
             </div>
 
             {/* Category Progress List */}
-            <div className="sm:col-span-5 space-y-2.5">
+            <div className="sm:col-span-5 space-y-2.5 min-w-0">
               {data.categoryProgress.map((cat) => {
                 const label =
                   categoryLabels[cat.key as keyof typeof categoryLabels] || cat.label;
                 return (
                   <div key={cat.key} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-medium text-slate-700 truncate pr-2">{label}</span>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span
+                        className={`font-medium text-slate-700 ${
+                          isW1Expanded ? 'whitespace-normal leading-tight' : 'truncate pr-1'
+                        }`}
+                      >
+                        {label}
+                      </span>
                       <span className="font-mono-num font-bold text-slate-800 shrink-0">
                         {cat.pct}%{' '}
                         <span className="text-slate-400 font-normal">
@@ -419,9 +572,16 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         </section>
 
         {/* Widget 2: Dual Smooth Area Chart (Before vs After) + 2 KPI Floating Tiles */}
-        <section className="xl:col-span-4 glass-card rounded-3xl p-5 flex flex-col justify-between">
+        <section
+          onMouseEnter={() => handleCardEnter('w2')}
+          onMouseLeave={() => handleCardLeave('w2')}
+          style={elasticStyle(row1Weights[1], isW2Expanded, 355)}
+          className={`elastic-card glass-card rounded-3xl p-5 flex flex-col justify-between ${
+            isW2Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
           <div className="flex items-start justify-between gap-2 mb-3">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w2Title}</h2>
               <p className="text-xs text-slate-500 mt-0.5">{t.w2Sub}</p>
             </div>
@@ -434,10 +594,16 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center flex-1">
-            <div className="sm:col-span-7 h-[200px]">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center flex-1 min-w-0">
+            <div
+              className="sm:col-span-7 min-w-0 transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{ height: isW2Expanded ? 245 : 200 }}
+            >
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data.beforeAfterSeries} margin={{ top: 10, right: 6, left: -24, bottom: 0 }}>
+                <AreaChart
+                  data={data.beforeAfterSeries}
+                  margin={{ top: isW2Expanded ? 22 : 10, right: 10, left: -24, bottom: 0 }}
+                >
                   <defs>
                     <linearGradient id="beforeGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#6366F1" stopOpacity={0.34} />
@@ -449,8 +615,13 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.2)" />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
-                  <YAxis domain={[0, 105]} tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: isW2Expanded ? 11 : 10, fill: '#64748B' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis domain={[0, 108]} tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: 'rgba(255,255,255,0.95)',
@@ -466,7 +637,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                     stroke="#6366F1"
                     strokeWidth={2.3}
                     fill="url(#beforeGrad)"
-                  />
+                  >
+                    {isW2Expanded && (
+                      <LabelList
+                        dataKey="before"
+                        position="bottom"
+                        fill="#4F46E5"
+                        fontSize={10}
+                        fontWeight={700}
+                      />
+                    )}
+                  </Area>
                   <Area
                     type="monotone"
                     dataKey="after"
@@ -474,16 +655,26 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                     stroke="#10B981"
                     strokeWidth={2.3}
                     fill="url(#afterGrad)"
-                  />
+                  >
+                    {isW2Expanded && (
+                      <LabelList
+                        dataKey="after"
+                        position="top"
+                        fill="#059669"
+                        fontSize={10.5}
+                        fontWeight={700}
+                      />
+                    )}
+                  </Area>
                 </AreaChart>
               </ResponsiveContainer>
             </div>
 
             {/* 2 Right KPI Cards */}
-            <div className="sm:col-span-5 flex flex-col gap-3">
+            <div className="sm:col-span-5 flex flex-col gap-3 min-w-0">
               <div className="rounded-2xl bg-gradient-to-br from-blue-50 via-white to-sky-50/80 border border-white p-3.5 shadow-[0_12px_26px_-8px_rgba(37,99,235,0.2),inset_0_2px_2px_rgba(255,255,255,1)]">
-                <div className="flex items-center justify-between text-blue-600 mb-1">
-                  <span className="text-[11px] font-semibold text-slate-600">{t.auditedFarms}</span>
+                <div className="flex items-center justify-between text-blue-600 mb-1 gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 truncate">{t.auditedFarms}</span>
                   <ClipboardCheck className="w-4 h-4 shrink-0" />
                 </div>
                 <div className="font-mono-num text-2xl font-extrabold text-slate-900">
@@ -498,8 +689,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               </div>
 
               <div className="rounded-2xl bg-gradient-to-br from-amber-50 via-white to-orange-50/70 border border-white p-3.5 shadow-[0_12px_26px_-8px_rgba(217,119,6,0.18),inset_0_2px_2px_rgba(255,255,255,1)]">
-                <div className="flex items-center justify-between text-amber-600 mb-1">
-                  <span className="text-[11px] font-semibold text-slate-600">{t.unrespondedCar}</span>
+                <div className="flex items-center justify-between text-amber-600 mb-1 gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 truncate">{t.unrespondedCar}</span>
                   <Clock className="w-4 h-4 shrink-0" />
                 </div>
                 <div className="font-mono-num text-2xl font-extrabold text-slate-900">
@@ -515,14 +706,21 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         </section>
 
         {/* Widget 3: Quick Control Filter + Calendar + Reminder */}
-        <section className="xl:col-span-3 glass-card rounded-3xl p-5 flex flex-col justify-between gap-3">
+        <section
+          onMouseEnter={() => handleCardEnter('w3')}
+          onMouseLeave={() => handleCardLeave('w3')}
+          style={elasticStyle(row1Weights[2], isW3Expanded, 355)}
+          className={`elastic-card glass-card rounded-3xl p-5 flex flex-col justify-between gap-3 ${
+            isW3Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
           {/* Top Quick Filters */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <select
               value={filters.weekly}
               onChange={(e) => onUpdateFilter({ weekly: e.target.value })}
               aria-label="Weekly selector"
-              className="flex-1 h-9 px-3 rounded-xl bg-white/80 border border-slate-200/80 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-white/80 border border-slate-200/80 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             >
               {weeklyOptions.map((w) => (
                 <option key={w} value={w}>
@@ -535,7 +733,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               value={filters.pic}
               onChange={(e) => onUpdateFilter({ pic: e.target.value })}
               aria-label={t.w3AllPic}
-              className="flex-1 h-9 px-2.5 rounded-xl bg-white/80 border border-slate-200/80 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 truncate"
+              className="flex-1 min-w-0 h-9 px-2.5 rounded-xl bg-white/80 border border-slate-200/80 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 truncate"
             >
               <option value="all">{t.w3AllPic}</option>
               {data.picList.map((pic) => (
@@ -549,9 +747,9 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           {/* Mini Monthly Calendar */}
           <div className="rounded-2xl bg-white/60 border border-white/80 p-3">
             <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />
-                <span>{t.w3CalendarTitle}</span>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 min-w-0">
+                <CalendarIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span className="truncate">{t.w3CalendarTitle}</span>
               </div>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-slate-400 mb-1">
@@ -586,8 +784,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           {/* Prominent Reminder Card */}
           <div className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 p-3.5 text-white shadow-md">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-blue-100">{t.w3PriorityReminder}</span>
-              <span className="text-[11px] font-mono-num text-blue-100">
+              <span className="text-[11px] font-semibold text-blue-100 truncate">{t.w3PriorityReminder}</span>
+              <span className="text-[11px] font-mono-num text-blue-100 shrink-0">
                 {data.gcnSummary.expiredCount + data.gcnSummary.outdated6mUpdate} {t.w3Alerts}
               </span>
             </div>
@@ -595,34 +793,58 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               {calendarHighlights[0]?.label} · {t.w3ReminderSuffix} {data.gcnSummary.outdated6mUpdate}{' '}
               {t.w3ReminderTail}
             </p>
+            {isW3Expanded && calendarHighlights.length > 1 && (
+              <div className="mt-2 pt-2 border-t border-white/20 space-y-1">
+                {calendarHighlights.slice(1, 3).map((ev, idx) => (
+                  <div key={idx} className="flex items-center gap-2 text-[11px] text-blue-100">
+                    <span className="px-1.5 py-0.5 rounded bg-white/15 font-mono-num font-bold text-white">
+                      {ev.day}/01
+                    </span>
+                    <span className="truncate">{ev.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       </div>
 
       {/* =================================================================
-          ROW 2 (3 WIDGETS): Cobalt Glowing Dual Line | 3-Step & 10 Clauses | NC & Grade Gauges
+          ROW 2 (3 WIDGETS): Cobalt Glowing Dual Line | 3-Step & 10 Clauses | NC & Grade Bar Chart
       ================================================================== */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+      <div className="elastic-row">
         {/* Widget 4: Cobalt Gradient Card - Glowing Dual Line Chart Breeder vs Finisher */}
-        <section className="xl:col-span-5 cobalt-card rounded-3xl p-5 text-white flex flex-col justify-between relative overflow-hidden">
+        <section
+          onMouseEnter={() => handleCardEnter('w4')}
+          onMouseLeave={() => handleCardLeave('w4')}
+          style={elasticStyle(row2Weights[0], isW4Expanded, 395)}
+          className={`elastic-card cobalt-card rounded-3xl p-5 text-white flex flex-col justify-between relative ${
+            isW4Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
           <div className="flex items-start justify-between gap-3 mb-3 relative z-10">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-[15px] font-bold text-white">{t.w4Title}</h2>
               <p className="text-xs text-blue-100/85 mt-0.5">{t.w4Sub}</p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-medium text-blue-100 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-3 text-[11px] font-medium text-blue-100 shrink-0">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-0.5 bg-cyan-300 inline-block" /> {t.w4BreederShort}
+                <span className="w-2.5 h-0.5 bg-cyan-300 inline-block" />{' '}
+                {isW4Expanded ? t.w4BreederFull : t.w4BreederShort}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-0.5 bg-amber-300 inline-block" /> {t.w4FinisherShort}
+                <span className="w-2.5 h-0.5 bg-amber-300 inline-block" />{' '}
+                {isW4Expanded ? t.w4FinisherFull : t.w4FinisherShort}
               </span>
             </div>
           </div>
 
           {/* Floating Callout Badge at Peak */}
-          <div className="relative flex-1 min-h-[220px]">
-            <div className="absolute top-2 right-4 z-20 rounded-2xl bg-white/95 text-slate-900 px-3 py-1.5 shadow-lg border border-white flex items-center gap-2.5">
+          <div
+            className="relative flex-1 transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{ minHeight: isW4Expanded ? 265 : 220 }}
+          >
+            <div className="absolute top-1.5 right-3 z-20 rounded-2xl bg-white/95 text-slate-900 px-3 py-1.5 shadow-lg border border-white flex items-center gap-2.5">
               <div>
                 <div className="text-[10px] font-semibold text-slate-500">{t.w4PeakLabel}</div>
                 <div className="font-mono-num text-sm font-extrabold text-blue-700">
@@ -638,8 +860,11 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               </div>
             </div>
 
-            <ResponsiveContainer width="100%" height={225}>
-              <LineChart data={localizedBreederSeries} margin={{ top: 28, right: 12, left: -20, bottom: 0 }}>
+            <ResponsiveContainer width="100%" height={isW4Expanded ? 265 : 225}>
+              <LineChart
+                data={localizedBreederSeries}
+                margin={{ top: isW4Expanded ? 36 : 28, right: 18, left: -18, bottom: 4 }}
+              >
                 <defs>
                   <filter id="glowCyan" x="-20%" y="-20%" width="140%" height="140%">
                     <feGaussianBlur stdDeviation="3.5" result="blur" />
@@ -652,7 +877,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.14)" />
                 <XAxis
                   dataKey="metric"
-                  tick={{ fontSize: 11, fill: 'rgba(239,246,255,0.85)' }}
+                  tick={{ fontSize: isW4Expanded ? 11.5 : 11, fill: 'rgba(239,246,255,0.9)' }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -676,29 +901,77 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                   name={t.w4BreederFull}
                   stroke="#67E8F9"
                   strokeWidth={3}
-                  dot={{ r: 4, fill: '#67E8F9', strokeWidth: 2, stroke: '#1D63ED' }}
+                  dot={{ r: isW4Expanded ? 5 : 4, fill: '#67E8F9', strokeWidth: 2, stroke: '#1D63ED' }}
                   activeDot={{ r: 6 }}
                   filter="url(#glowCyan)"
-                />
+                >
+                  {isW4Expanded && (
+                    <LabelList
+                      dataKey="breederScore"
+                      position="top"
+                      fill="#A5F3FC"
+                      fontSize={11}
+                      fontWeight={700}
+                      offset={8}
+                    />
+                  )}
+                </Line>
                 <Line
                   type="monotone"
                   dataKey="finisherScore"
                   name={t.w4FinisherFull}
                   stroke="#FCD34D"
                   strokeWidth={2.8}
-                  dot={{ r: 4, fill: '#FCD34D', strokeWidth: 2, stroke: '#1D63ED' }}
+                  dot={{ r: isW4Expanded ? 4.5 : 4, fill: '#FCD34D', strokeWidth: 2, stroke: '#1D63ED' }}
                   activeDot={{ r: 6 }}
-                />
+                >
+                  {isW4Expanded && (
+                    <LabelList
+                      dataKey="finisherScore"
+                      position="bottom"
+                      fill="#FDE68A"
+                      fontSize={10.5}
+                      fontWeight={700}
+                      offset={8}
+                    />
+                  )}
+                </Line>
               </LineChart>
             </ResponsiveContainer>
           </div>
+
+          {isW4Expanded && (
+            <div className="mt-2 pt-2.5 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono-num">
+              <div className="rounded-xl bg-white/10 px-3 py-1.5 flex items-center justify-between gap-2">
+                <span className="text-cyan-200 font-semibold">{t.w4BreederShort} · {t.w4ExpandedReplyLabel}:</span>
+                <span className="font-bold text-white">
+                  CR {localizedBreederSeries[1]?.breederDays ?? 0}d · MA {localizedBreederSeries[2]?.breederDays ?? 0}d · Mi{' '}
+                  {localizedBreederSeries[3]?.breederDays ?? 0}d
+                </span>
+              </div>
+              <div className="rounded-xl bg-white/10 px-3 py-1.5 flex items-center justify-between gap-2">
+                <span className="text-amber-200 font-semibold">{t.w4FinisherShort} · {t.w4ExpandedReplyLabel}:</span>
+                <span className="font-bold text-white">
+                  CR {localizedBreederSeries[1]?.finisherDays ?? 0}d · MA {localizedBreederSeries[2]?.finisherDays ?? 0}d · Mi{' '}
+                  {localizedBreederSeries[3]?.finisherDays ?? 0}d
+                </span>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Widget 5: 3-Step Control Bar + NC Table + 10 Clauses Capsule Bar Chart */}
-        <section className="xl:col-span-4 glass-card rounded-3xl p-5 flex flex-col justify-between gap-3">
+        <section
+          onMouseEnter={() => handleCardEnter('w5')}
+          onMouseLeave={() => handleCardLeave('w5')}
+          style={elasticStyle(row2Weights[1], isW5Expanded, 415)}
+          className={`elastic-card glass-card rounded-3xl p-5 flex flex-col justify-between gap-3 ${
+            isW5Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
           <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w5Title}</h2>
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <h2 className="font-display text-[15px] font-bold text-slate-900 truncate">{t.w5Title}</h2>
               <button
                 onClick={() => onNavigateTab('clauses')}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap shrink-0 cursor-pointer"
@@ -725,45 +998,96 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               ].map((s, idx) => (
                 <div
                   key={idx}
-                  className={`rounded-xl px-2.5 py-2 border text-left ${
+                  className={`rounded-xl px-2.5 py-2 border text-left min-w-0 ${
                     s.done
                       ? 'bg-blue-50/80 border-blue-200/80 text-blue-900'
                       : 'bg-slate-50/70 border-slate-200/70 text-slate-600'
                   }`}
                 >
                   <div className="text-[10px] font-semibold truncate">{s.step}</div>
-                  <div className="font-mono-num text-xs font-bold mt-0.5">{s.val}</div>
+                  <div className="font-mono-num text-xs font-bold mt-0.5 truncate">{s.val}</div>
                 </div>
               ))}
             </div>
 
             {/* NC Summary Strip (CR / MA / Mi) */}
             <div className="grid grid-cols-3 gap-2 text-center rounded-2xl juicy-tile py-2 px-3">
-              <div>
-                <div className="text-[10px] font-semibold text-rose-600">Critical (CR)</div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold text-rose-600 truncate">Critical (CR)</div>
                 <div className="font-mono-num text-sm font-extrabold text-slate-900">{data.ncBreakdown.CR}</div>
               </div>
-              <div className="border-x border-slate-200/70">
-                <div className="text-[10px] font-semibold text-amber-600">Major (MA)</div>
+              <div className="border-x border-slate-200/70 min-w-0">
+                <div className="text-[10px] font-semibold text-amber-600 truncate">Major (MA)</div>
                 <div className="font-mono-num text-sm font-extrabold text-slate-900">{data.ncBreakdown.MA}</div>
               </div>
-              <div>
-                <div className="text-[10px] font-semibold text-sky-600">Minor (Mi)</div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold text-sky-600 truncate">Minor (Mi)</div>
                 <div className="font-mono-num text-sm font-extrabold text-slate-900">{data.ncBreakdown.Mi}</div>
               </div>
             </div>
           </div>
 
           {/* 10 Clauses Capsule Bar Chart */}
-          <div className="h-[148px] mt-1">
+          <div
+            className="mt-1 w-full transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{ height: isW5Expanded ? 245 : 148 }}
+          >
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={clauseChartData} margin={{ top: 6, right: 4, left: -28, bottom: 0 }}>
+              <BarChart
+                data={clauseChartData}
+                margin={{
+                  top: isW5Expanded ? 22 : 6,
+                  right: isW5Expanded ? 10 : 4,
+                  left: -24,
+                  bottom: isW5Expanded ? 6 : 0,
+                }}
+              >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.18)" />
                 <XAxis
-                  dataKey="short"
-                  tick={{ fontSize: 9.5, fill: '#64748B' }}
+                  dataKey={isW5Expanded ? 'fullTitle' : 'short'}
                   axisLine={false}
                   tickLine={false}
+                  interval={0}
+                  height={isW5Expanded ? 92 : 24}
+                  tick={
+                    isW5Expanded
+                      ? (tickProps: any) => {
+                          const { x, y, payload } = tickProps;
+                          const label = String(payload?.value || '');
+                          const words = label.split(' ');
+                          let line1 = label;
+                          let line2 = '';
+                          if (label.length > 20 && words.length > 2) {
+                            const mid = Math.ceil(words.length / 2);
+                            line1 = words.slice(0, mid).join(' ');
+                            line2 = words.slice(mid).join(' ');
+                          }
+                          return (
+                            <g transform={`translate(${x},${y})`}>
+                              <text
+                                x={0}
+                                y={0}
+                                dy={9}
+                                textAnchor="end"
+                                fill="#334155"
+                                fontSize={9}
+                                fontWeight={600}
+                                transform="rotate(-24)"
+                              >
+                                <tspan x={0} dy={0}>
+                                  {line1}
+                                </tspan>
+                                {line2 && (
+                                  <tspan x={0} dy={10.5}>
+                                    {line2}
+                                  </tspan>
+                                )}
+                              </text>
+                            </g>
+                          );
+                        }
+                      : { fontSize: 9.5, fill: '#64748B' }
+                  }
                 />
                 <YAxis tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
                 <Tooltip
@@ -776,13 +1100,22 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                     fontSize: '12px',
                   }}
                 />
-                <Bar dataKey="ncCount" barSize={14} shape={<CapsuleBarShape />}>
+                <Bar dataKey="ncCount" barSize={isW5Expanded ? 22 : 14} shape={<CapsuleBarShape />}>
                   {clauseChartData.map((entry, idx) => (
                     <Cell
                       key={entry.short}
                       fill={idx === 3 || idx === 2 || idx === 8 ? '#2563EB' : '#60A5FA'}
                     />
                   ))}
+                  {isW5Expanded && (
+                    <LabelList
+                      dataKey="ncCount"
+                      position="top"
+                      fill="#1E293B"
+                      fontSize={11}
+                      fontWeight={800}
+                    />
+                  )}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
@@ -790,7 +1123,14 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         </section>
 
         {/* Widget 6: 2 Aggregate Metrics + Vertical Grade Bar Chart (A -> B -> C -> [D] -> F) */}
-        <section className="xl:col-span-3 glass-card rounded-3xl p-5 flex flex-col justify-between gap-3">
+        <section
+          onMouseEnter={() => handleCardEnter('w6')}
+          onMouseLeave={() => handleCardLeave('w6')}
+          style={elasticStyle(row2Weights[2], isW6Expanded, 395)}
+          className={`elastic-card glass-card rounded-3xl p-5 flex flex-col justify-between gap-3 ${
+            isW6Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
           <div>
             <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w6Title}</h2>
             <p className="text-xs text-slate-500 mt-0.5">{t.w6Sub}</p>
@@ -815,8 +1155,11 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           </div>
 
           {/* Vertical Bar Chart for Grade A -> B -> C (-> D) -> F */}
-          <div className="flex-1 min-h-[210px] w-full pt-1">
-            <ResponsiveContainer width="100%" height={212}>
+          <div
+            className="flex-1 w-full pt-1 transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{ minHeight: isW6Expanded ? 248 : 210 }}
+          >
+            <ResponsiveContainer width="100%" height={isW6Expanded ? 248 : 212}>
               <BarChart
                 key={gradeChartKey}
                 data={gradeBarData}
@@ -928,7 +1271,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
                 <Bar
                   dataKey="pct"
-                  maxBarSize={42}
+                  maxBarSize={isW6Expanded ? 56 : 42}
                   isAnimationActive
                   animationDuration={750}
                   animationEasing="ease-out"
@@ -1018,36 +1361,63 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               </BarChart>
             </ResponsiveContainer>
           </div>
+          {isW6Expanded && (
+            <div className="text-center text-[11px] font-semibold text-blue-600 bg-blue-50/75 border border-blue-200/70 rounded-xl py-1.5 px-3">
+              {t.w6ClickHint}
+            </div>
+          )}
         </section>
       </div>
 
       {/* =================================================================
           ROW 3 (4 WIDGETS): PIC Stream Chart | Radial Burst | Cobalt Liquid Ring | GCN Donut
       ================================================================== */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-5 items-stretch">
+      <div className="elastic-row elastic-row-4">
         {/* Widget 7: Multi-layer Stream / Spline Chart by 3 PICs */}
-        <section className="md:col-span-2 xl:col-span-5 glass-card rounded-3xl p-5 flex flex-col justify-between">
+        <section
+          onMouseEnter={() => handleCardEnter('w7')}
+          onMouseLeave={() => handleCardLeave('w7')}
+          style={elasticStyle(row3Weights[0], isW7Expanded, 330)}
+          className={`elastic-card md:col-span-2 glass-card rounded-3xl p-5 flex flex-col justify-between ${
+            isW7Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
           <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w7Title}</h2>
               <p className="text-xs text-slate-500 mt-0.5">{t.w7Sub}</p>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-blue-600 inline-block" /> Hồng Nhung
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-blue-600 inline-block shrink-0" />
+                {isW7Expanded
+                  ? `${data.picTotals[0]?.pic} (${data.picTotals[0]?.totalPlan ?? 0})`
+                  : 'Hồng Nhung'}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-cyan-500 inline-block" /> Thúy Quyên
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-cyan-500 inline-block shrink-0" />
+                {isW7Expanded
+                  ? `${data.picTotals[1]?.pic} (${data.picTotals[1]?.totalPlan ?? 0})`
+                  : 'Thúy Quyên'}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 inline-block" /> คุณลดารัตน์
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 inline-block shrink-0" />
+                {isW7Expanded
+                  ? `${data.picTotals[2]?.pic} (${data.picTotals[2]?.totalPlan ?? 0})`
+                  : 'คุณลดารัตน์'}
               </span>
             </div>
           </div>
 
-          <div className="h-[195px]">
+          <div
+            className="w-full transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{ height: isW7Expanded ? 242 : 195 }}
+          >
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data.picWorkloadMonths} margin={{ top: 10, right: 6, left: -24, bottom: 0 }}>
+              <AreaChart
+                data={picWorkloadWithTotal}
+                margin={{ top: isW7Expanded ? 22 : 10, right: 10, left: -24, bottom: 0 }}
+              >
                 <defs>
                   <linearGradient id="nhungStream" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#2563EB" stopOpacity={0.45} />
@@ -1063,7 +1433,12 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.2)" />
-                <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                <XAxis
+                  dataKey="month"
+                  tick={{ fontSize: isW7Expanded ? 11 : 10, fill: '#64748B' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
                 <YAxis tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
                 <Tooltip
                   contentStyle={{
@@ -1099,20 +1474,41 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                   stroke="#6366F1"
                   strokeWidth={2}
                   fill="url(#ladaratStream)"
-                />
+                >
+                  {isW7Expanded && (
+                    <LabelList
+                      dataKey="total"
+                      position="top"
+                      fill="#1E293B"
+                      fontSize={10.5}
+                      fontWeight={800}
+                    />
+                  )}
+                </Area>
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </section>
 
         {/* Widget 8: Radial Burst Gauge - Total 2027 Activities */}
-        <section className="xl:col-span-2 glass-card rounded-3xl p-5 flex flex-col items-center justify-between text-center">
-          <div className="w-full text-left">
-            <h2 className="font-display text-sm font-bold text-slate-900">{t.w8Title}</h2>
-            <p className="text-[11px] text-slate-500">{t.w8Sub}</p>
+        <section
+          onMouseEnter={() => handleCardEnter('w8')}
+          onMouseLeave={() => handleCardLeave('w8')}
+          style={elasticStyle(row3Weights[1], isW8Expanded, 330)}
+          className={`elastic-card glass-card rounded-3xl p-5 flex flex-col items-center justify-between text-center ${
+            isW8Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
+          <div className="w-full text-left min-w-0">
+            <h2 className="font-display text-sm font-bold text-slate-900 truncate">{t.w8Title}</h2>
+            <p className="text-[11px] text-slate-500 truncate">{t.w8Sub}</p>
           </div>
 
-          <div className="relative w-36 h-36 flex items-center justify-center my-2">
+          <div
+            className={`relative flex items-center justify-center my-2 transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isW8Expanded ? 'w-40 h-40' : 'w-28 h-28 xl:w-32 xl:h-32 max-w-full aspect-square'
+            }`}
+          >
             <svg viewBox="0 0 140 140" className="w-full h-full">
               {burstRays.map((deg, idx) => {
                 const rad = (deg * Math.PI) / 180;
@@ -1146,23 +1542,41 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             </div>
           </div>
 
-          <div className="text-[11px] text-slate-600 font-medium">
-            {data.filteredPlanItems.length} {t.w8FooterSuffix}
+          <div className="w-full space-y-1.5">
+            <div className="text-[11px] text-slate-600 font-medium">
+              {data.filteredPlanItems.length} {t.w8FooterSuffix}
+            </div>
+            {isW8Expanded && (
+              <div className="rounded-xl bg-blue-50/85 border border-blue-200/70 px-3 py-1.5 text-[11px] font-mono-num text-blue-800 font-semibold">
+                {t.w1ActualName}: {data.totalActualCount} / {data.totalPlanCount} ({planCompletionPct}%)
+              </div>
+            )}
           </div>
         </section>
 
         {/* Widget 9: Deep Cobalt Card - Liquid Ring Gauge for ATDB/ATTP Compliance */}
-        <section className="xl:col-span-2 cobalt-deep-card rounded-3xl p-5 text-white flex flex-col items-center justify-between text-center">
-          <div className="w-full text-left flex items-start justify-between gap-1">
-            <div>
-              <h2 className="font-display text-sm font-bold text-white">{t.w9Title}</h2>
-              <p className="text-[11px] text-blue-100/85">{t.w9Sub}</p>
+        <section
+          onMouseEnter={() => handleCardEnter('w9')}
+          onMouseLeave={() => handleCardLeave('w9')}
+          style={elasticStyle(row3Weights[2], isW9Expanded, 330)}
+          className={`elastic-card cobalt-deep-card rounded-3xl p-5 text-white flex flex-col items-center justify-between text-center ${
+            isW9Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
+          <div className="w-full text-left flex items-start justify-between gap-1 min-w-0">
+            <div className="min-w-0">
+              <h2 className="font-display text-sm font-bold text-white truncate">{t.w9Title}</h2>
+              <p className="text-[11px] text-blue-100/85 truncate">{t.w9Sub}</p>
             </div>
             <ShieldCheck className="w-4 h-4 text-cyan-300 shrink-0" />
           </div>
 
           {/* 3D Glossy Liquid Ring Gauge */}
-          <div className="relative w-32 h-32 rounded-full border-4 border-white/45 bg-blue-950/45 overflow-hidden flex items-center justify-center my-2 shadow-[0_14px_30px_rgba(15,23,42,0.4),inset_0_4px_12px_rgba(15,23,42,0.5),inset_0_-4px_10px_rgba(103,232,249,0.28)]">
+          <div
+            className={`relative rounded-full border-4 border-white/45 bg-blue-950/45 overflow-hidden flex items-center justify-center my-2 shadow-[0_14px_30px_rgba(15,23,42,0.4),inset_0_4px_12px_rgba(15,23,42,0.5),inset_0_-4px_10px_rgba(103,232,249,0.28)] transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isW9Expanded ? 'w-36 h-36' : 'w-28 h-28 xl:w-32 xl:h-32 max-w-full aspect-square'
+            }`}
+          >
             <div
               className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-cyan-400 via-sky-400/95 to-cyan-200/85 transition-all duration-700"
               style={{ height: `${Math.max(12, Math.min(96, data.gcnValidCompliancePct))}%` }}
@@ -1188,37 +1602,56 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={() => onNavigateTab('gcn', 'validOver1Yr')}
-            className="text-[11px] font-semibold text-cyan-200 hover:text-white underline underline-offset-2 cursor-pointer"
-          >
-            {data.gcnSummary.validOver1Yr + data.gcnSummary.expiring6to12m}/{data.gcnSummary.totalFarms}{' '}
-            {t.w9FooterSuffix}
-          </button>
+          <div className="w-full space-y-1.5">
+            <button
+              onClick={() => onNavigateTab('gcn', 'validOver1Yr')}
+              className="text-[11px] font-semibold text-cyan-200 hover:text-white underline underline-offset-2 cursor-pointer"
+            >
+              {data.gcnSummary.validOver1Yr + data.gcnSummary.expiring6to12m}/{data.gcnSummary.totalFarms}{' '}
+              {t.w9FooterSuffix}
+            </button>
+            {isW9Expanded && (
+              <div className="rounded-xl bg-white/15 px-3 py-1.5 text-[10.5px] font-mono-num text-cyan-100">
+                {t.w10Legend.validOver1Yr}: <strong className="text-white">{data.gcnSummary.validOver1Yr}</strong> ·{' '}
+                {t.w10Legend.expiredCount}: <strong className="text-rose-200">{data.gcnSummary.expiredCount}</strong>
+              </div>
+            )}
+          </div>
         </section>
 
         {/* Widget 10: Donut Chart GCN Status + Legend with "Xem chi tiết" */}
-        <section className="md:col-span-2 xl:col-span-3 glass-card rounded-3xl p-5 flex flex-col justify-between">
+        <section
+          onMouseEnter={() => handleCardEnter('w10')}
+          onMouseLeave={() => handleCardLeave('w10')}
+          style={elasticStyle(row3Weights[3], isW10Expanded, 330)}
+          className={`elastic-card md:col-span-2 glass-card rounded-3xl p-5 flex flex-col justify-between ${
+            isW10Expanded ? 'elastic-card-expanded' : ''
+          }`}
+        >
           <div className="flex items-start justify-between gap-2 mb-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w10Title}</h2>
               <p className="text-xs text-slate-500 mt-0.5">{t.w10Sub}</p>
             </div>
             <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
           </div>
 
-          <div className="grid grid-cols-12 gap-2 items-center flex-1">
-            <div className="col-span-5 h-[160px] relative">
+          <div className="grid grid-cols-12 gap-3 items-center flex-1 min-w-0">
+            <div
+              className={`${
+                isW10Expanded ? 'col-span-4 h-[196px]' : 'col-span-5 h-[160px]'
+              } relative transition-all duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)]`}
+            >
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
                     data={gcnDonutItems}
                     dataKey="value"
-                    nameKey="name"
+                    nameKey="fullName"
                     cx="50%"
                     cy="50%"
-                    innerRadius={36}
-                    outerRadius={58}
+                    innerRadius={isW10Expanded ? 44 : 36}
+                    outerRadius={isW10Expanded ? 70 : 58}
                     paddingAngle={3}
                   >
                     {gcnDonutItems.map((entry) => (
@@ -1244,44 +1677,62 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               </div>
             </div>
 
-            <div className="col-span-7 space-y-1.5">
-              {gcnDonutItems.map((item) => (
-                <div
-                  key={item.key}
-                  className="flex items-center justify-between gap-1.5 text-[11px] py-0.5 border-b border-slate-200/50 last:border-b-0"
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    <span className="text-slate-700 truncate" title={item.name}>
-                      {item.name}
-                    </span>
+            <div className={`${isW10Expanded ? 'col-span-8 space-y-2' : 'col-span-7 space-y-1.5'} min-w-0`}>
+              {gcnDonutItems.map((item) => {
+                const sharePct =
+                  data.gcnSummary.totalFarms > 0
+                    ? Math.round((item.value / data.gcnSummary.totalFarms) * 100)
+                    : 0;
+                return (
+                  <div
+                    key={item.key}
+                    className="flex items-center justify-between gap-2 text-[11px] py-0.5 border-b border-slate-200/50 last:border-b-0"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span
+                        className={`text-slate-700 ${
+                          isW10Expanded ? 'whitespace-normal leading-snug font-medium' : 'truncate'
+                        }`}
+                        title={item.fullName}
+                      >
+                        {isW10Expanded ? item.fullName : item.name}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono-num font-bold text-slate-900">
+                        {item.value}
+                        {isW10Expanded && (
+                          <span className="text-slate-500 font-normal ml-1">({sharePct}%)</span>
+                        )}
+                      </span>
+                      <button
+                        onClick={() => onNavigateTab('gcn', item.key)}
+                        className="text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:underline whitespace-nowrap cursor-pointer"
+                      >
+                        {t.w10ViewDetail}
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="font-mono-num font-bold text-slate-900">{item.value}</span>
-                    <button
-                      onClick={() => onNavigateTab('gcn', item.key)}
-                      className="text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:underline whitespace-nowrap cursor-pointer"
-                    >
-                      {t.w10ViewDetail}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
-          <div className="mt-2 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              {t.w10Missing}:{' '}
-              <strong className="font-mono-num text-slate-800">{data.gcnSummary.missingCert}</strong>
+          <div className="mt-2 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[11px] text-slate-500 gap-2">
+            <span className="inline-flex items-center gap-1 truncate">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span className="truncate">
+                {t.w10Missing}:{' '}
+                <strong className="font-mono-num text-slate-800">{data.gcnSummary.missingCert}</strong>
+              </span>
             </span>
             <button
               onClick={() => onNavigateTab('gcn', 'all')}
-              className="font-semibold text-blue-600 hover:underline cursor-pointer"
+              className="font-semibold text-blue-600 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t.w10OpenAll}
             </button>

@@ -188,6 +188,15 @@ export const TRANSLATIONS = {
         expiredCount: 'Đã hết hạn',
         outdated6mUpdate: 'Quá hạn cập nhật > 6T',
       },
+      w10LegendFull: {
+        validOver1Yr: 'Còn hạn > 1 năm',
+        expiring6to12m: 'Còn hạn 6T - 1 năm',
+        expiringUnder6m: 'Sắp hết hạn < 6 tháng',
+        expiredCount: 'Đã hết hạn',
+        outdated6mUpdate: 'Quá hạn cập nhật > 6 tháng',
+      },
+      w4ExpandedReplyLabel: 'Ngày phản hồi TB',
+      w7TotalPlanShort: 'Kế hoạch',
     },
     annualPlan: {
       totalItems: 'Tổng hạng mục kế hoạch',
@@ -412,6 +421,15 @@ export const TRANSLATIONS = {
         expiredCount: 'หมดอายุแล้ว',
         outdated6mUpdate: 'เกินกำหนดอัปเดต > 6 ด.',
       },
+      w10LegendFull: {
+        validOver1Yr: 'มีอายุ > 1 ปี',
+        expiring6to12m: 'มีอายุ 6 เดือน - 1 ปี',
+        expiringUnder6m: 'ใกล้หมดอายุ < 6 เดือน',
+        expiredCount: 'หมดอายุแล้ว',
+        outdated6mUpdate: 'เกินกำหนดอัปเดต > 6 เดือน',
+      },
+      w4ExpandedReplyLabel: 'วันตอบกลับเฉลี่ย',
+      w7TotalPlanShort: 'แผนปี',
     },
     annualPlan: {
       totalItems: 'รายการแผนงานทั้งหมด',

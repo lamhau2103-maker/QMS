@@ -84,14 +84,17 @@ export const LanguageSwitcher: React.FC<{
   lang: Language;
   onChangeLang: (lang: Language) => void;
   theme?: 'dark' | 'light';
-}> = ({ lang, onChangeLang, theme = 'light' }) => {
+  compact?: boolean;
+}> = ({ lang, onChangeLang, theme = 'light', compact = false }) => {
   const isDark = theme === 'dark';
 
   return (
     <div
       role="group"
       aria-label="Language switcher"
-      className={`inline-flex items-center gap-1 p-1 rounded-full border backdrop-blur-md transition-all ${
+      className={`inline-flex items-center rounded-full border backdrop-blur-md transition-all ${
+        compact ? 'gap-0.5 p-0.5' : 'gap-1 p-1'
+      } ${
         isDark
           ? 'bg-slate-900/70 border-white/25 shadow-[0_12px_28px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.2)]'
           : 'bg-gradient-to-b from-white/95 to-slate-100/80 border-white shadow-[0_10px_22px_-6px_rgba(30,64,175,0.16),inset_0_1.5px_1px_rgba(255,255,255,1)]'
@@ -100,7 +103,10 @@ export const LanguageSwitcher: React.FC<{
       <button
         type="button"
         onClick={() => onChangeLang('vi')}
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+        title="Tiếng Việt"
+        className={`inline-flex items-center rounded-full font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+          compact ? 'gap-1 px-2 py-1 text-[11px]' : 'gap-1.5 px-3 py-1.5 text-xs'
+        } ${
           lang === 'vi'
             ? isDark
               ? 'bg-gradient-to-b from-cyan-400 to-blue-600 text-white shadow-[0_6px_18px_rgba(56,189,248,0.55),inset_0_1.5px_1px_rgba(255,255,255,0.6)]'
@@ -110,14 +116,17 @@ export const LanguageSwitcher: React.FC<{
             : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
         }`}
       >
-        <VietnamFlagSvg className="w-4 h-3" />
-        <span>Tiếng Việt</span>
+        <VietnamFlagSvg className={compact ? 'w-3.5 h-2.5' : 'w-4 h-3'} />
+        <span>{compact ? 'VN' : 'Tiếng Việt'}</span>
       </button>
 
       <button
         type="button"
         onClick={() => onChangeLang('th')}
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+        title="ภาษาไทย"
+        className={`inline-flex items-center rounded-full font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+          compact ? 'gap-1 px-2 py-1 text-[11px]' : 'gap-1.5 px-3 py-1.5 text-xs'
+        } ${
           lang === 'th'
             ? isDark
               ? 'bg-gradient-to-b from-cyan-400 to-blue-600 text-white shadow-[0_6px_18px_rgba(56,189,248,0.55),inset_0_1.5px_1px_rgba(255,255,255,0.6)]'
@@ -127,8 +136,8 @@ export const LanguageSwitcher: React.FC<{
             : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
         }`}
       >
-        <ThailandFlagSvg className="w-4 h-3" />
-        <span>ไทย</span>
+        <ThailandFlagSvg className={compact ? 'w-3.5 h-2.5' : 'w-4 h-3'} />
+        <span>{compact ? 'TH' : 'ไทย'}</span>
       </button>
     </div>
   );
