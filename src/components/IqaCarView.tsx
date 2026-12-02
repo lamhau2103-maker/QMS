@@ -7,14 +7,24 @@ import { CLAUSE_TITLES_I18N, Language, TRANSLATIONS } from '../i18n/translations
 interface IqaCarViewProps {
   lang: Language;
   data: ComputedQmsData;
+  gradeFilter?: string;
+  onChangeGradeFilter?: (grade: string) => void;
 }
 
-export const IqaCarView: React.FC<IqaCarViewProps> = ({ lang, data }) => {
+export const IqaCarView: React.FC<IqaCarViewProps> = ({
+  lang,
+  data,
+  gradeFilter: controlledGradeFilter,
+  onChangeGradeFilter,
+}) => {
   const t = TRANSLATIONS[lang].iqaCar;
   const farmsUnit = TRANSLATIONS[lang].shell.farmsUnit;
   const clauseTitles = CLAUSE_TITLES_I18N[lang];
 
-  const [gradeFilter, setGradeFilter] = useState<string>('all');
+  const [internalGradeFilter, setInternalGradeFilter] = useState<string>('all');
+  const gradeFilter = controlledGradeFilter ?? internalGradeFilter;
+  const setGradeFilter = onChangeGradeFilter ?? setInternalGradeFilter;
+
   const [modeFilter, setModeFilter] = useState<string>('all');
   const [carFilter, setCarFilter] = useState<'all' | 'responded' | 'pending'>('all');
   const [search, setSearch] = useState('');
@@ -23,7 +33,7 @@ export const IqaCarView: React.FC<IqaCarViewProps> = ({ lang, data }) => {
   const filteredFarms = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.filteredAllFarms.filter((f) => {
-      if (gradeFilter !== 'all' && f.grade !== gradeFilter) return false;
+      if (gradeFilter !== 'all' && (f.grade || '').trim().toUpperCase() !== gradeFilter) return false;
       if (modeFilter !== 'all' && f.auditMode !== modeFilter) return false;
       const hasResponded =
         f.replyDaysCR > 0 || f.replyDaysMA > 0 || f.replyDaysMi > 0 || Boolean(f.reportSentDate);
@@ -37,9 +47,11 @@ export const IqaCarView: React.FC<IqaCarViewProps> = ({ lang, data }) => {
   }, [data.filteredAllFarms, gradeFilter, modeFilter, carFilter, search]);
 
   const gradeBadgeStyle = (grade: string) => {
-    if (grade === 'A') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    if (grade === 'B') return 'bg-blue-50 text-blue-700 border-blue-200';
-    if (grade === 'C') return 'bg-amber-50 text-amber-700 border-amber-200';
+    const g = (grade || '').trim().toUpperCase();
+    if (g === 'A') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    if (g === 'B') return 'bg-blue-50 text-blue-700 border-blue-200';
+    if (g === 'C') return 'bg-amber-50 text-amber-700 border-amber-200';
+    if (g === 'D') return 'bg-orange-50 text-orange-700 border-orange-200';
     return 'bg-rose-50 text-rose-700 border-rose-200';
   };
 
@@ -109,6 +121,7 @@ export const IqaCarView: React.FC<IqaCarViewProps> = ({ lang, data }) => {
               <option value="A">Grade A</option>
               <option value="B">Grade B</option>
               <option value="C">Grade C</option>
+              {(data.gradeCounts.D || 0) > 0 && <option value="D">Grade D</option>}
               <option value="F">Grade F</option>
             </select>
 

@@ -466,18 +466,26 @@ export function computeFilteredQmsData(
         Mi: avgDaysCalc('replyDaysMi'),
       };
 
+  const normalizeGrade = (g: string | null | undefined) => (g || '').trim().toUpperCase();
+  const rawAllFarms = [...raw.breederFarms.farms, ...raw.finisherFarms.farms];
+
   const gradeCounts: GradeCounts = isUnfiltered
     ? {
         A: raw.breederFarms.gradeCounts.A + raw.finisherFarms.gradeCounts.A,
         B: raw.breederFarms.gradeCounts.B + raw.finisherFarms.gradeCounts.B,
         C: raw.breederFarms.gradeCounts.C + raw.finisherFarms.gradeCounts.C,
+        D: Math.max(
+          (raw.breederFarms.gradeCounts.D || 0) + (raw.finisherFarms.gradeCounts.D || 0),
+          rawAllFarms.filter((f) => normalizeGrade(f.grade) === 'D').length
+        ),
         F: raw.breederFarms.gradeCounts.F + raw.finisherFarms.gradeCounts.F,
       }
     : {
-        A: filteredAllFarms.filter((f) => f.grade === 'A').length,
-        B: filteredAllFarms.filter((f) => f.grade === 'B').length,
-        C: filteredAllFarms.filter((f) => f.grade === 'C').length,
-        F: filteredAllFarms.filter((f) => f.grade === 'F').length,
+        A: filteredAllFarms.filter((f) => normalizeGrade(f.grade) === 'A').length,
+        B: filteredAllFarms.filter((f) => normalizeGrade(f.grade) === 'B').length,
+        C: filteredAllFarms.filter((f) => normalizeGrade(f.grade) === 'C').length,
+        D: filteredAllFarms.filter((f) => normalizeGrade(f.grade) === 'D').length,
+        F: filteredAllFarms.filter((f) => normalizeGrade(f.grade) === 'F').length,
       };
 
   const onTimeReplyRate =

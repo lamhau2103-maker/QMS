@@ -6,6 +6,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Line,
   LineChart,
   Pie,
@@ -38,57 +39,91 @@ interface OverviewDashboardProps {
   data: ComputedQmsData;
   filters: GlobalFilters;
   onUpdateFilter: (patch: Partial<GlobalFilters>) => void;
-  onNavigateTab: (tab: NavTab, gcnStatus?: GcnStatusFilter) => void;
+  onNavigateTab: (tab: NavTab, gcnStatus?: GcnStatusFilter, iqaGrade?: string) => void;
   weeklyOptions: string[];
 }
 
-const MiniRadialGauge: React.FC<{
+interface GradeBarItem {
+  grade: 'A' | 'B' | 'C' | 'D' | 'F';
   label: string;
   count: number;
-  unit: string;
   pct: number;
-  color: string;
-}> = ({ label, count, unit, pct, color }) => {
-  const radius = 21;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (Math.min(100, Math.max(0, pct)) / 100) * circumference;
+  gradientId: string;
+  startColor: string;
+  endColor: string;
+  solidColor: string;
+}
 
-  return (
-    <div className="flex flex-col items-center justify-center rounded-2xl juicy-tile py-2.5 px-2">
-      <div className="relative w-14 h-14 flex items-center justify-center">
-        <svg className="w-14 h-14 -rotate-90" viewBox="0 0 52 52">
-          <circle
-            cx="26"
-            cy="26"
-            r={radius}
-            fill="none"
-            stroke="rgba(148, 163, 184, 0.22)"
-            strokeWidth="4.5"
-          />
-          <circle
-            cx="26"
-            cy="26"
-            r={radius}
-            fill="none"
-            stroke={color}
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={offset}
-            className="transition-all duration-700 ease-out"
-          />
-        </svg>
-        <span className="absolute text-xs font-bold font-mono-num text-slate-800">{pct}%</span>
-      </div>
-      <div className="mt-1 text-center">
-        <div className="text-[11px] font-semibold text-slate-700">{label}</div>
-        <div className="text-[10px] font-mono-num text-slate-500">
-          {count} {unit}
-        </div>
-      </div>
-    </div>
-  );
-};
+const GRADE_STYLE_CONFIG: Array<{
+  grade: 'A' | 'B' | 'C' | 'D' | 'F';
+  gradientId: string;
+  startColor: string;
+  endColor: string;
+  solidColor: string;
+}> = [
+  {
+    grade: 'A',
+    gradientId: 'gradeAGrad',
+    startColor: '#10B981',
+    endColor: '#059669',
+    solidColor: '#10B981',
+  },
+  {
+    grade: 'B',
+    gradientId: 'gradeBGrad',
+    startColor: '#3B82F6',
+    endColor: '#2563EB',
+    solidColor: '#3B82F6',
+  },
+  {
+    grade: 'C',
+    gradientId: 'gradeCGrad',
+    startColor: '#F59E0B',
+    endColor: '#D97706',
+    solidColor: '#F59E0B',
+  },
+  {
+    grade: 'D',
+    gradientId: 'gradeDGrad',
+    startColor: '#F97316',
+    endColor: '#EA580C',
+    solidColor: '#F97316',
+  },
+  {
+    grade: 'F',
+    gradientId: 'gradeFGrad',
+    startColor: '#EF4444',
+    endColor: '#DC2626',
+    solidColor: '#EF4444',
+  },
+];
+
+function buildRoundedBarPath(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  topRadius = 10,
+  bottomRadius = 4
+): string {
+  if (width <= 0 || height <= 0) return '';
+  const scale = Math.min(1, height / (topRadius + bottomRadius));
+  const tr = Math.min(width / 2, topRadius * scale);
+  const br = Math.min(width / 2, bottomRadius * scale);
+
+  return [
+    `M ${x + tr},${y}`,
+    `L ${x + width - tr},${y}`,
+    `Q ${x + width},${y} ${x + width},${y + tr}`,
+    `L ${x + width},${y + height - br}`,
+    `Q ${x + width},${y + height} ${x + width - br},${y + height}`,
+    `L ${x + br},${y + height}`,
+    `Q ${x},${y + height} ${x},${y + height - br}`,
+    `L ${x},${y + tr}`,
+    `Q ${x},${y} ${x + tr},${y}`,
+    'Z',
+  ].join(' ');
+}
 
 const CapsuleBarShape = (props: any) => {
   const { x, y, width, height, fill } = props;
@@ -158,10 +193,36 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [data.gcnSummary, t]
   );
 
-  // Grade percentages
-  const totalGraded =
-    data.gradeCounts.A + data.gradeCounts.B + data.gradeCounts.C + data.gradeCounts.F || 1;
-  const gradePct = (val: number) => Math.round((val / totalGraded) * 100);
+  // Grade vertical bar chart data in strict A -> B -> C (-> D if present) -> F order
+  const gradeBarData: GradeBarItem[] = useMemo(() => {
+    const hasGradeD = (data.gradeCounts.D || 0) > 0;
+    const activeGrades = GRADE_STYLE_CONFIG.filter(
+      (cfg) => cfg.grade !== 'D' || hasGradeD
+    );
+    const totalGraded = activeGrades.reduce(
+      (sum, cfg) => sum + (data.gradeCounts[cfg.grade] || 0),
+      0
+    );
+
+    return activeGrades.map((cfg) => {
+      const count = data.gradeCounts[cfg.grade] || 0;
+      const pct = totalGraded > 0 ? Math.round((count / totalGraded) * 100) : 0;
+      return {
+        ...cfg,
+        label: `Grade ${cfg.grade}`,
+        count,
+        pct,
+      };
+    });
+  }, [data.gradeCounts]);
+
+  const gradeChartKey = useMemo(
+    () =>
+      `grade-${filters.farmGroup}-${filters.region}-${filters.pic}-${gradeBarData
+        .map((g) => `${g.grade}${g.count}`)
+        .join('-')}`,
+    [filters.farmGroup, filters.region, filters.pic, gradeBarData]
+  );
 
   // Upcoming calendar highlights from GCN & IQA
   const calendarHighlights = useMemo(() => {
@@ -728,8 +789,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           </div>
         </section>
 
-        {/* Widget 6: 2 Aggregate Metrics + 4 Mini Radial Gauges (Grade A/B/C/F) */}
-        <section className="xl:col-span-3 glass-card rounded-3xl p-5 flex flex-col justify-between gap-4">
+        {/* Widget 6: 2 Aggregate Metrics + Vertical Grade Bar Chart (A -> B -> C -> [D] -> F) */}
+        <section className="xl:col-span-3 glass-card rounded-3xl p-5 flex flex-col justify-between gap-3">
           <div>
             <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w6Title}</h2>
             <p className="text-xs text-slate-500 mt-0.5">{t.w6Sub}</p>
@@ -753,36 +814,222 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             </div>
           </div>
 
-          {/* 4 Mini Radial Gauges */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <MiniRadialGauge
-              label="Grade A"
-              count={data.gradeCounts.A}
-              unit={farmsUnit}
-              pct={gradePct(data.gradeCounts.A)}
-              color="#10B981"
-            />
-            <MiniRadialGauge
-              label="Grade B"
-              count={data.gradeCounts.B}
-              unit={farmsUnit}
-              pct={gradePct(data.gradeCounts.B)}
-              color="#2563EB"
-            />
-            <MiniRadialGauge
-              label="Grade C"
-              count={data.gradeCounts.C}
-              unit={farmsUnit}
-              pct={gradePct(data.gradeCounts.C)}
-              color="#F59E0B"
-            />
-            <MiniRadialGauge
-              label="Grade F"
-              count={data.gradeCounts.F}
-              unit={farmsUnit}
-              pct={gradePct(data.gradeCounts.F)}
-              color="#EF4444"
-            />
+          {/* Vertical Bar Chart for Grade A -> B -> C (-> D) -> F */}
+          <div className="flex-1 min-h-[210px] w-full pt-1">
+            <ResponsiveContainer width="100%" height={212}>
+              <BarChart
+                key={gradeChartKey}
+                data={gradeBarData}
+                margin={{ top: 36, right: 4, left: 4, bottom: 30 }}
+                barCategoryGap="24%"
+                onClick={(state) => {
+                  if (typeof state?.activeLabel === 'string') {
+                    const matched = gradeBarData.find((g) => g.label === state.activeLabel);
+                    if (matched) {
+                      onNavigateTab('iqa-car', undefined, matched.grade);
+                      return;
+                    }
+                  }
+                  const idx = Number(state?.activeTooltipIndex);
+                  if (!Number.isNaN(idx) && gradeBarData[idx]) {
+                    onNavigateTab('iqa-car', undefined, gradeBarData[idx].grade);
+                  }
+                }}
+              >
+                <defs>
+                  {gradeBarData.map((item) => (
+                    <linearGradient
+                      key={item.gradientId}
+                      id={item.gradientId}
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop offset="0%" stopColor={item.startColor} />
+                      <stop offset="100%" stopColor={item.endColor} />
+                    </linearGradient>
+                  ))}
+                </defs>
+
+                <YAxis hide domain={[0, 100]} />
+
+                <XAxis
+                  dataKey="label"
+                  axisLine={false}
+                  tickLine={false}
+                  interval={0}
+                  height={36}
+                  tick={(tickProps: any) => {
+                    const { x, y, payload } = tickProps;
+                    const item = gradeBarData.find((g) => g.label === payload?.value);
+                    return (
+                      <g
+                        transform={`translate(${x},${y})`}
+                        className="cursor-pointer group"
+                        onClick={() => {
+                          if (item) onNavigateTab('iqa-car', undefined, item.grade);
+                        }}
+                      >
+                        <text
+                          x={0}
+                          y={11}
+                          textAnchor="middle"
+                          fill="#1E293B"
+                          fontSize={11}
+                          fontWeight={700}
+                        >
+                          {payload?.value}
+                        </text>
+                        <text
+                          x={0}
+                          y={24}
+                          textAnchor="middle"
+                          fill="#64748B"
+                          fontSize={10}
+                          fontWeight={600}
+                          className="font-mono-num"
+                        >
+                          {item ? `${item.count} ${farmsUnit}` : ''}
+                        </text>
+                      </g>
+                    );
+                  }}
+                />
+
+                <Tooltip
+                  cursor={{ fill: 'rgba(59, 130, 246, 0.06)', radius: 10 }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const item = payload[0]?.payload as GradeBarItem | undefined;
+                    if (!item) return null;
+                    return (
+                      <div className="rounded-xl bg-white/95 backdrop-blur-md border border-slate-200/90 px-3 py-2 shadow-lg text-xs">
+                        <div className="flex items-center gap-2 font-bold text-slate-900">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: item.solidColor }}
+                          />
+                          <span>{item.label}</span>
+                        </div>
+                        <div className="mt-1 flex items-baseline gap-2 font-mono-num">
+                          <span className="text-sm font-extrabold text-slate-900">{item.pct}%</span>
+                          <span className="text-slate-600 font-semibold">
+                            ({item.count} {farmsUnit})
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[10px] font-medium text-blue-600">
+                          {t.w6ClickHint}
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+
+                <Bar
+                  dataKey="pct"
+                  maxBarSize={42}
+                  isAnimationActive
+                  animationDuration={750}
+                  animationEasing="ease-out"
+                  className="cursor-pointer"
+                  background={(bgProps: any) => {
+                    const d = buildRoundedBarPath(
+                      bgProps.x,
+                      bgProps.y,
+                      bgProps.width,
+                      bgProps.height,
+                      10,
+                      4
+                    );
+                    if (!d) return <g />;
+                    const item = gradeBarData[bgProps.index];
+                    return (
+                      <path
+                        d={d}
+                        fill="rgba(148, 163, 184, 0.14)"
+                        className="cursor-pointer transition-opacity hover:opacity-80"
+                        onClick={() => {
+                          if (item) onNavigateTab('iqa-car', undefined, item.grade);
+                        }}
+                      />
+                    );
+                  }}
+                  shape={(barProps: any) => {
+                    const { x, y, width, height, fill, payload } = barProps;
+                    if (!height || height <= 0) return <g />;
+                    const d = buildRoundedBarPath(x, y, width, height, 10, 4);
+                    if (!d) return <g />;
+                    return (
+                      <g
+                        className="cursor-pointer"
+                        onClick={() => {
+                          if (payload?.grade) {
+                            onNavigateTab('iqa-car', undefined, payload.grade);
+                          }
+                        }}
+                      >
+                        <path d={d} fill={fill} />
+                        {height >= 14 && (
+                          <path
+                            d={buildRoundedBarPath(
+                              x + 2,
+                              y + 1.5,
+                              Math.max(0, width - 4),
+                              Math.min(10, height * 0.35),
+                              8,
+                              3
+                            )}
+                            fill="rgba(255, 255, 255, 0.24)"
+                          />
+                        )}
+                      </g>
+                    );
+                  }}
+                >
+                  {gradeBarData.map((entry) => (
+                    <Cell key={entry.grade} fill={`url(#${entry.gradientId})`} />
+                  ))}
+                  <LabelList
+                    dataKey="pct"
+                    content={(labelProps: any) => {
+                      const { x, y, width, index } = labelProps;
+                      const item = typeof index === 'number' ? gradeBarData[index] : undefined;
+                      if (!item || typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number') {
+                        return null;
+                      }
+                      const cx = x + width / 2;
+                      return (
+                        <g className="pointer-events-none">
+                          <text
+                            x={cx}
+                            y={y - 16}
+                            textAnchor="middle"
+                            fill="#0F172A"
+                            fontSize={12}
+                            fontWeight={800}
+                            className="font-mono-num"
+                          >
+                            {item.pct}%
+                          </text>
+                          <text
+                            x={cx}
+                            y={y - 5}
+                            textAnchor="middle"
+                            fill="#64748B"
+                            fontSize={9.5}
+                            fontWeight={600}
+                            className="font-mono-num"
+                          >
+                            {item.count} {farmsUnit}
+                          </text>
+                        </g>
+                      );
+                    }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </section>
       </div>

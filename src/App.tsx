@@ -50,6 +50,7 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [gcnStatusFilter, setGcnStatusFilter] = useState<GcnStatusFilter>('all');
+  const [iqaGradeFilter, setIqaGradeFilter] = useState<string>('all');
 
   const [apiUrl, setApiUrl] = useState<string>(DEFAULT_API_URL);
   const [rawData, setRawData] = useState<QmsApiPayload>(FALLBACK_QMS_DATA);
@@ -112,14 +113,18 @@ export default function App() {
     setFilters((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const handleNavigateTab = useCallback((tab: NavTab, gcnStatus?: GcnStatusFilter) => {
-    setActiveTab(tab);
-    if (tab === 'gcn' && gcnStatus) {
-      setGcnStatusFilter(gcnStatus);
-    } else if (tab === 'gcn' && !gcnStatus) {
-      setGcnStatusFilter('all');
-    }
-  }, []);
+  const handleNavigateTab = useCallback(
+    (tab: NavTab, gcnStatus?: GcnStatusFilter, iqaGrade?: string) => {
+      setActiveTab(tab);
+      if (tab === 'gcn') {
+        setGcnStatusFilter(gcnStatus || 'all');
+      }
+      if (tab === 'iqa-car') {
+        setIqaGradeFilter(iqaGrade || 'all');
+      }
+    },
+    []
+  );
 
   const handleSaveApiUrl = useCallback(
     (newUrl: string) => {
@@ -186,7 +191,14 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'iqa-car' && <IqaCarView lang={lang} data={computedData} />}
+            {activeTab === 'iqa-car' && (
+              <IqaCarView
+                lang={lang}
+                data={computedData}
+                gradeFilter={iqaGradeFilter}
+                onChangeGradeFilter={setIqaGradeFilter}
+              />
+            )}
 
             {activeTab === 'clauses' && <ClausesAnalysisView lang={lang} data={computedData} />}
 
