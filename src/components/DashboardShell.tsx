@@ -17,7 +17,6 @@ import {
   GcnStatusFilter,
   GlobalFilters,
   NavTab,
-  RegionFilter,
 } from '../types/qms';
 import { ComputedQmsData } from '../utils/qmsFilters';
 import { Language, TRANSLATIONS } from '../i18n/translations';
@@ -279,8 +278,8 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
             </div>
           </div>
 
-          {/* Slim Synchronized Global Filter Ribbon */}
-          <div className="mt-2 pt-1.5 pb-1.5 border-t border-white/60 flex flex-wrap items-center justify-between gap-2">
+          {/* Slim Synchronized Global Filter Ribbon (Farm Group Only, Left-Aligned) */}
+          <div className="mt-2 pt-1.5 pb-1.5 border-t border-white/60 flex items-center justify-start">
             {/* Farm Group Segmented Switch */}
             <div className="flex flex-wrap items-center gap-1 p-0.5 rounded-xl juicy-tile">
               {(
@@ -302,39 +301,6 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                   {opt.label}
                 </button>
               ))}
-            </div>
-
-            {/* Region & PIC Selectors */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-white/75 border border-white/90">
-                {(['all', 'North', 'Central', 'South'] as RegionFilter[]).map((reg) => (
-                  <button
-                    key={reg}
-                    onClick={() => onUpdateFilter({ region: reg })}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                      filters.region === reg
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {reg === 'all' ? t.shell.allRegions : reg}
-                  </button>
-                ))}
-              </div>
-
-              <select
-                value={filters.pic}
-                onChange={(e) => onUpdateFilter({ pic: e.target.value })}
-                aria-label={t.shell.allPics}
-                className="h-7 px-2.5 rounded-xl bg-white/85 border border-white/90 text-[11px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 shadow-xs"
-              >
-                <option value="all">{t.shell.allPics}</option>
-                {data.picList.map((pic) => (
-                  <option key={pic} value={pic}>
-                    {pic}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
         </header>

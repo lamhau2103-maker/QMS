@@ -179,8 +179,7 @@ export function computeFilteredQmsData(
   raw: QmsApiPayload,
   filters: GlobalFilters
 ): ComputedQmsData {
-  const isUnfiltered =
-    filters.farmGroup === 'all' && filters.region === 'all' && filters.pic === 'all';
+  const isUnfiltered = filters.farmGroup === 'all';
 
   // Unique PICs
   const picSet = new Set<string>();
@@ -203,19 +202,10 @@ export function computeFilteredQmsData(
     return 'South';
   };
 
-  // Filter GCN records
+  // Filter GCN records (100% of all regions & PICs included)
   const filteredGcnRecords = raw.gcnCertificates.records.filter((r) => {
     if (filters.farmGroup === 'breeder' && !isBreederGcn(r)) return false;
     if (filters.farmGroup === 'finisher' && !isFinisherGcn(r)) return false;
-    if (filters.region !== 'all' && r.region !== filters.region) return false;
-    if (filters.pic !== 'all') {
-      const picClean = cleanPicDisplay(filters.pic).toLowerCase();
-      if (r.mainPic && !isSamePic(r.mainPic, filters.pic)) return false;
-      if (!r.mainPic) {
-        if (picClean.includes('nhung') && !isBreederGcn(r)) return false;
-        if (picClean.includes('quyên') && !isFinisherGcn(r)) return false;
-      }
-    }
     return true;
   });
 
@@ -260,20 +250,8 @@ export function computeFilteredQmsData(
       ? Math.round((validAtdbOrAttp / filteredGcnRecords.length) * 100)
       : 0;
 
-  // Filter Annual Plan items
-  const regionScale =
-    filters.region === 'all'
-      ? 1
-      : raw.gcnCertificates.records.length > 0
-      ? Math.max(
-          0.15,
-          raw.gcnCertificates.records.filter((r) => r.region === filters.region).length /
-            raw.gcnCertificates.records.length
-        )
-      : 1;
-
+  // Filter Annual Plan items (100% of all regions & PICs included)
   const filteredPlanItems = raw.annualPlan.items.filter((item) => {
-    if (filters.pic !== 'all' && !isSamePic(item.pic, filters.pic)) return false;
     if (filters.farmGroup === 'breeder') {
       return (
         item.taskName.includes('สุกรพันธุ์') ||
@@ -300,8 +278,8 @@ export function computeFilteredQmsData(
     const actualSum = filteredPlanItems.reduce((acc, it) => acc + (it.actualMonths[idx] || 0), 0);
     return {
       month,
-      plan: filters.region === 'all' ? planSum : Math.round(planSum * regionScale),
-      actual: filters.region === 'all' ? actualSum : Math.round(actualSum * regionScale),
+      plan: planSum,
+      actual: actualSum,
     };
   });
 
@@ -346,36 +324,28 @@ export function computeFilteredQmsData(
     const matched = filteredPlanItems.filter((i) => rule.match(i.taskName));
     const plan = matched.reduce((s, i) => s + i.totalPlan, 0);
     const actual = matched.reduce((s, i) => s + i.totalActual, 0);
-    const scaledPlan = filters.region === 'all' ? plan : Math.round(plan * regionScale);
-    const scaledActual = filters.region === 'all' ? actual : Math.round(actual * regionScale);
-    const pct = scaledPlan > 0 ? Math.round((scaledActual / scaledPlan) * 100) : 0;
+    const pct = plan > 0 ? Math.round((actual / plan) * 100) : 0;
     return {
       key: rule.key,
       label: rule.label,
-      plan: scaledPlan,
-      actual: scaledActual,
+      plan,
+      actual,
       pct,
       color: rule.color,
     };
   });
 
-  // PIC 12-month workload stream
+  // PIC 12-month workload stream (100% of all 3 PICs included)
   const nhungPic = raw.annualPlan.picSummary.find((p) => p.pic.includes('Nhung'));
   const quyenPic = raw.annualPlan.picSummary.find((p) => p.pic.includes('Quyên'));
   const ladaratPic = raw.annualPlan.picSummary.find((p) => p.pic.includes('ลดารัตน์'));
 
-  const picWorkloadMonths = MONTHS_SHORT.map((month, idx) => {
-    const showNhung = filters.pic === 'all' || isSamePic(filters.pic, nhungPic?.pic || '');
-    const showQuyen = filters.pic === 'all' || isSamePic(filters.pic, quyenPic?.pic || '');
-    const showLadarat = filters.pic === 'all' || isSamePic(filters.pic, ladaratPic?.pic || '');
-
-    return {
-      month,
-      nhung: showNhung ? Math.round((nhungPic?.monthlyPlan[idx] || 0) * regionScale) : 0,
-      quyen: showQuyen ? Math.round((quyenPic?.monthlyPlan[idx] || 0) * regionScale) : 0,
-      ladarat: showLadarat ? Math.round((ladaratPic?.monthlyPlan[idx] || 0) * regionScale) : 0,
-    };
-  });
+  const picWorkloadMonths = MONTHS_SHORT.map((month, idx) => ({
+    month,
+    nhung: nhungPic?.monthlyPlan[idx] || 0,
+    quyen: quyenPic?.monthlyPlan[idx] || 0,
+    ladarat: ladaratPic?.monthlyPlan[idx] || 0,
+  }));
 
   const picTotals = [
     {
@@ -398,34 +368,21 @@ export function computeFilteredQmsData(
     },
   ];
 
-  // Filter IQA farms
-  const filterFarmList = (farms: FarmAuditRecord[], isBreeder: boolean): FarmAuditRecord[] => {
-    return farms
-      .map((f) => ({ ...f, region: f.region || inferRegion(f.farmName) }))
-      .filter((f) => {
-        if (filters.region !== 'all' && f.region !== filters.region) return false;
-        if (filters.pic !== 'all') {
-          const picClean = cleanPicDisplay(filters.pic).toLowerCase();
-          if (picClean.includes('nhung') && !isBreeder) return false;
-          if (picClean.includes('quyên') && isBreeder) return false;
-        }
-        return true;
-      });
-  };
+  // Filter IQA farms (100% of all regions & PICs included)
+  const attachFarmRegion = (farms: FarmAuditRecord[]): FarmAuditRecord[] =>
+    farms.map((f) => ({ ...f, region: f.region || inferRegion(f.farmName) }));
 
   const filteredBreederFarms =
-    filters.farmGroup === 'finisher' ? [] : filterFarmList(raw.breederFarms.farms, true);
+    filters.farmGroup === 'finisher' ? [] : attachFarmRegion(raw.breederFarms.farms);
   const filteredFinisherFarms =
-    filters.farmGroup === 'breeder' ? [] : filterFarmList(raw.finisherFarms.farms, false);
+    filters.farmGroup === 'breeder' ? [] : attachFarmRegion(raw.finisherFarms.farms);
   const filteredAllFarms = [...filteredBreederFarms, ...filteredFinisherFarms];
 
   const totalTargetFarms = isUnfiltered
     ? raw.iqaSummary.totalFarms
-    : filters.farmGroup === 'breeder' && filters.region === 'all' && filters.pic === 'all'
+    : filters.farmGroup === 'breeder'
     ? raw.breederFarms.kpi.totalFarms
-    : filters.farmGroup === 'finisher' && filters.region === 'all' && filters.pic === 'all'
-    ? raw.finisherFarms.kpi.totalFarms
-    : filteredGcnRecords.length;
+    : raw.finisherFarms.kpi.totalFarms;
 
   const auditedFarmsCount = isUnfiltered
     ? raw.iqaSummary.auditedFarms

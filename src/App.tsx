@@ -49,8 +49,6 @@ export default function App() {
 
   const [filters, setFilters] = useState<GlobalFilters>({
     farmGroup: 'all',
-    region: 'all',
-    pic: 'all',
     weekly: FALLBACK_QMS_DATA.meta.weekly || 'WEEKLY 1/52',
   });
 

@@ -165,7 +165,5 @@ export interface QmsApiPayload {
 
 export interface GlobalFilters {
   farmGroup: FarmGroupFilter;
-  region: RegionFilter;
-  pic: string; // 'all' or normalized PIC name
   weekly: string;
 }
