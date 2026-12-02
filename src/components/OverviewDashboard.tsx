@@ -753,7 +753,10 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
             <div>
               <div className="text-[10px] font-semibold text-slate-500">{t.w4AvgReplyLabel}</div>
               <div className="font-mono-num text-xs font-bold text-slate-800">
-                {avgReplyDays.CR}d / {avgReplyDays.MA}d / {avgReplyDays.Mi}d
+                {avgReplyDays.CR}
+                {t.dayShort} / {avgReplyDays.MA}
+                {t.dayShort} / {avgReplyDays.Mi}
+                {t.dayShort}
               </div>
             </div>
           </div>
@@ -860,17 +863,19 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
           <div className="rounded-xl bg-white/10 px-2.5 py-1 flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-cyan-200 font-semibold truncate">{t.w4BreederShort}:</span>
             <span className="font-bold text-white whitespace-nowrap">
-              CR {localizedBreederSeries[1]?.breederDays ?? 0}d · MA{' '}
-              {localizedBreederSeries[2]?.breederDays ?? 0}d · Mi{' '}
-              {localizedBreederSeries[3]?.breederDays ?? 0}d
+              CR {localizedBreederSeries[1]?.breederDays ?? 0}
+              {t.dayShort} · MA {localizedBreederSeries[2]?.breederDays ?? 0}
+              {t.dayShort} · Mi {localizedBreederSeries[3]?.breederDays ?? 0}
+              {t.dayShort}
             </span>
           </div>
           <div className="rounded-xl bg-white/10 px-2.5 py-1 flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-amber-200 font-semibold truncate">{t.w4FinisherShort}:</span>
             <span className="font-bold text-white whitespace-nowrap">
-              CR {localizedBreederSeries[1]?.finisherDays ?? 0}d · MA{' '}
-              {localizedBreederSeries[2]?.finisherDays ?? 0}d · Mi{' '}
-              {localizedBreederSeries[3]?.finisherDays ?? 0}d
+              CR {localizedBreederSeries[1]?.finisherDays ?? 0}
+              {t.dayShort} · MA {localizedBreederSeries[2]?.finisherDays ?? 0}
+              {t.dayShort} · Mi {localizedBreederSeries[3]?.finisherDays ?? 0}
+              {t.dayShort}
             </span>
           </div>
         </div>
@@ -1676,8 +1681,8 @@ const Widget9GcnCompliance = memo<Widget9Props>(
               transition: 'opacity 0.35s ease',
             }}
           >
-            &gt;1Y: <strong className="text-white">{validOver1Yr}</strong> · Exp:{' '}
-            <strong className="text-rose-200">{expiredCount}</strong>
+            {t.w9ValidShort}: <strong className="text-white">{validOver1Yr}</strong> ·{' '}
+            {t.w9ExpiredShort}: <strong className="text-rose-200">{expiredCount}</strong>
           </div>
         </div>
       </section>
@@ -2055,6 +2060,14 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     return map;
   }, [calendarHighlights]);
 
+  const localizedBeforeAfterSeries = useMemo(
+    () =>
+      data.beforeAfterSeries.map((pt) =>
+        pt.label === 'Mục tiêu' ? { ...pt, label: t.w2TargetLabel } : pt
+      ),
+    [data.beforeAfterSeries, t.w2TargetLabel]
+  );
+
   const localizedBreederSeries = useMemo<BreederSeriesPoint[]>(
     () =>
       data.breederVsFinisherSeries.map((pt, idx) => ({
@@ -2131,7 +2144,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             isChartAnimActive={isChartAnimActive}
             t={t}
             farmsUnit={farmsUnit}
-            beforeAfterSeries={data.beforeAfterSeries}
+            beforeAfterSeries={localizedBeforeAfterSeries}
             auditedFarmsCount={data.auditedFarmsCount}
             totalTargetFarms={data.totalTargetFarms}
             remainingFarmsCount={data.remainingFarmsCount}

@@ -86,7 +86,10 @@ export const IqaCarView: React.FC<IqaCarViewProps> = ({
         <div className="cobalt-card rounded-2xl p-4 text-white">
           <div className="text-xs font-medium text-blue-100">{t.avgReply}</div>
           <div className="font-mono-num text-xl font-extrabold mt-1">
-            {data.avgReplyDays.CR}d · {data.avgReplyDays.MA}d · {data.avgReplyDays.Mi}d
+            {data.avgReplyDays.CR}
+            {t.dayShort} · {data.avgReplyDays.MA}
+            {t.dayShort} · {data.avgReplyDays.Mi}
+            {t.dayShort}
           </div>
         </div>
       </div>

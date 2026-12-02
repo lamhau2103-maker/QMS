@@ -216,7 +216,8 @@ export const GcnCertificatesView: React.FC<GcnCertificatesViewProps> = ({
                           </span>
                           {rec.atdb?.expiredDate && (
                             <span className="font-mono-num text-[11px] text-slate-500">
-                              {t.expiredPrefix}: {rec.atdb.expiredDate} ({rec.atdb.daysLeft}d)
+                              {t.expiredPrefix}: {rec.atdb.expiredDate} ({rec.atdb.daysLeft}
+                              {t.dayShort})
                             </span>
                           )}
                         </div>
@@ -245,7 +246,8 @@ export const GcnCertificatesView: React.FC<GcnCertificatesViewProps> = ({
                           </span>
                           {rec.attp?.expiredDate && (
                             <span className="font-mono-num text-[11px] text-slate-500">
-                              {t.expiredPrefix}: {rec.attp.expiredDate} ({rec.attp.daysLeft}d)
+                              {t.expiredPrefix}: {rec.attp.expiredDate} ({rec.attp.daysLeft}
+                              {t.dayShort})
                             </span>
                           )}
                         </div>

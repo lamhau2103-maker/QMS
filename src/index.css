@@ -28,6 +28,23 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+
+  html[lang='th'],
+  html[lang='th'] body,
+  html[lang='th'] .font-display,
+  html[lang='th'] input,
+  html[lang='th'] select,
+  html[lang='th'] button {
+    font-family: 'Prompt', 'Noto Sans Thai', 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  html[lang='th'] body {
+    line-height: 1.55;
+  }
+
+  html[lang='th'] .font-mono-num {
+    font-family: 'JetBrains Mono', 'Prompt', 'Noto Sans Thai', ui-monospace, monospace;
+  }
 }
 
 .tabular-nums {
