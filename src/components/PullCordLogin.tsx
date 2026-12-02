@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from 'motion/react';
+import { motion } from 'motion/react';
 import { AlertCircle, Eye, EyeOff, Lock, User } from 'lucide-react';
 import { Language, TRANSLATIONS } from '../i18n/translations';
 import { LanguageSwitcher, ThaiVietLogo } from './BrandAssets';
@@ -12,6 +12,13 @@ interface PullCordLoginProps {
 }
 
 const REMEMBER_STORAGE_KEY = 'qms_vn_2027_remember_id';
+const MAX_PULL_OFFSET = 64;
+const TRIGGER_PULL_THRESHOLD = 28;
+const SPARE_BEAD_COUNT = 12;
+const VISIBLE_BEAD_COUNT = 16;
+const TOTAL_BEAD_COUNT = SPARE_BEAD_COUNT + VISIBLE_BEAD_COUNT;
+
+const CHAIN_BEADS = Array.from({ length: TOTAL_BEAD_COUNT }, (_, idx) => idx);
 
 export const PullCordLogin: React.FC<PullCordLoginProps> = ({
   lang,
@@ -41,56 +48,88 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
   const [shakeKey, setShakeKey] = useState<number>(0);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
 
-  // Pull cord spring physics
-  const dragY = useMotionValue(0);
-  const springY = useSpring(dragY, { stiffness: 360, damping: 16, mass: 0.9 });
-  const cordScaleY = useTransform(springY, [0, 90], [1, 1.48]);
-  const shadeTilt = useTransform(springY, [0, 90], [0, -2]);
+  // Zero-reflow GPU pull-cord physics state
+  const [pullOffset, setPullOffset] = useState<number>(0);
+  const [isDraggingCord, setIsDraggingCord] = useState<boolean>(false);
 
   const isDraggingRef = useRef(false);
   const startYRef = useRef(0);
-  const pulledEnoughRef = useRef(false);
+  const currentPullRef = useRef(0);
+  const clickReleaseTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const clearClickTimer = () => {
+      if (clickReleaseTimerRef.current !== null) {
+        window.clearTimeout(clickReleaseTimerRef.current);
+        clickReleaseTimerRef.current = null;
+      }
+    };
+
     const handlePointerMove = (e: PointerEvent) => {
       if (!isDraggingRef.current) return;
-      const delta = Math.max(0, Math.min(90, e.clientY - startYRef.current));
-      dragY.set(delta);
-      if (delta >= 34) {
-        pulledEnoughRef.current = true;
-      }
+      const delta = Math.max(0, Math.min(MAX_PULL_OFFSET, e.clientY - startYRef.current));
+      currentPullRef.current = delta;
+      setPullOffset(delta);
     };
 
     const handlePointerUp = () => {
       if (!isDraggingRef.current) return;
       isDraggingRef.current = false;
-      const currentPull = dragY.get();
-      dragY.set(0);
-      if (pulledEnoughRef.current || currentPull < 6) {
-        if (currentPull < 6) {
-          dragY.set(34);
-          setTimeout(() => dragY.set(0), 115);
-        }
+      const pulled = currentPullRef.current;
+      currentPullRef.current = 0;
+
+      if (pulled < 6) {
+        // Quick click/tap: snappy pull pulse -> spring back with 500ms cubic-bezier
+        setIsDraggingCord(false);
+        setPullOffset(32);
+        setIsLightOn((prev) => !prev);
+        clearClickTimer();
+        clickReleaseTimerRef.current = window.setTimeout(() => {
+          setPullOffset(0);
+        }, 90);
+        return;
+      }
+
+      setIsDraggingCord(false);
+      setPullOffset(0);
+      if (pulled >= TRIGGER_PULL_THRESHOLD) {
         setIsLightOn((prev) => !prev);
       }
-      pulledEnoughRef.current = false;
     };
 
-    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerUp);
     return () => {
+      clearClickTimer();
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [dragY]);
+  }, []);
 
   const handleCordPointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
+    if (clickReleaseTimerRef.current !== null) {
+      window.clearTimeout(clickReleaseTimerRef.current);
+      clickReleaseTimerRef.current = null;
+    }
     isDraggingRef.current = true;
     startYRef.current = e.clientY;
-    pulledEnoughRef.current = false;
+    currentPullRef.current = 0;
+    setIsDraggingCord(true);
+  };
+
+  const handleToggleViaKeyboard = () => {
+    setIsDraggingCord(false);
+    setPullOffset(32);
+    setIsLightOn((prev) => !prev);
+    if (clickReleaseTimerRef.current !== null) {
+      window.clearTimeout(clickReleaseTimerRef.current);
+    }
+    clickReleaseTimerRef.current = window.setTimeout(() => {
+      setPullOffset(0);
+    }, 90);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -121,6 +160,9 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
     }, 450);
   };
 
+  // Gentle lampshade tilt driven solely by pullOffset via GPU transform
+  const shadeTiltDeg = -((pullOffset / MAX_PULL_OFFSET) * 2.2);
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -147,26 +189,42 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
         <LanguageSwitcher lang={lang} onChangeLang={onChangeLang} theme="dark" />
       </div>
 
-      {/* Subtle floating dust motes illuminated inside the spotlight cone when Light is ON */}
+      {/* Pre-rendered feathered dust motes (no live CSS blur filters) */}
       <div
         className="pointer-events-none fixed inset-0 overflow-hidden z-10"
-        style={{ opacity: isLightOn ? 1 : 0, transition: 'opacity 0.6s ease' }}
+        style={{
+          opacity: isLightOn ? 1 : 0,
+          transition: 'opacity 650ms cubic-bezier(0.16, 1, 0.3, 1)',
+          willChange: 'opacity',
+        }}
       >
         <div
-          className="bokeh-orb absolute top-[34%] left-[42%] h-36 w-36 rounded-full bg-amber-200/15 blur-2xl"
-          style={{ animationDelay: '0s' }}
+          className="bokeh-orb absolute top-[32%] left-[38%] h-52 w-52 rounded-full"
+          style={{
+            animationDelay: '0s',
+            background:
+              'radial-gradient(circle, rgba(254, 240, 138, 0.16) 0%, rgba(254, 240, 138, 0.04) 48%, transparent 74%)',
+          }}
         />
         <div
-          className="bokeh-orb absolute top-[52%] right-[36%] h-44 w-44 rounded-full bg-indigo-400/20 blur-3xl"
-          style={{ animationDelay: '-2.5s' }}
+          className="bokeh-orb absolute top-[48%] right-[32%] h-64 w-64 rounded-full"
+          style={{
+            animationDelay: '-2.5s',
+            background:
+              'radial-gradient(circle, rgba(129, 140, 248, 0.2) 0%, rgba(129, 140, 248, 0.05) 48%, transparent 74%)',
+          }}
         />
         <div
-          className="bokeh-orb absolute top-[66%] left-[38%] h-40 w-40 rounded-full bg-pink-400/15 blur-3xl"
-          style={{ animationDelay: '-5s' }}
+          className="bokeh-orb absolute top-[62%] left-[34%] h-56 w-56 rounded-full"
+          style={{
+            animationDelay: '-5s',
+            background:
+              'radial-gradient(circle, rgba(244, 114, 182, 0.16) 0%, rgba(244, 114, 182, 0.04) 48%, transparent 74%)',
+          }}
         />
       </div>
 
-      {/* Luxury Ceiling Pendant Lamp & Mechanically Accurate Pull Cord (in top flow) */}
+      {/* Luxury Ceiling Pendant Lamp & Mechanically Accurate Pull Cord */}
       <div className="relative z-10 flex flex-col items-center shrink-0">
         {/* Woven dark charcoal silk ceiling cable */}
         <div
@@ -177,41 +235,59 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
           }}
         />
 
-        {/* Lamp Shade Assembly with gentle spring tilt */}
-        <motion.div
-          style={{ rotate: shadeTilt, transformOrigin: '50% 0%' }}
+        {/* Lamp Shade Assembly with GPU-accelerated spring tilt */}
+        <div
+          style={{
+            transform: `rotate(${shadeTiltDeg}deg)`,
+            transformOrigin: 'top center',
+            willChange: 'transform',
+            transition: isDraggingCord
+              ? 'none'
+              : 'transform 500ms cubic-bezier(0.34, 1.56, 0.64, 1)',
+          }}
           className="relative flex flex-col items-center"
         >
-          {/* LAYER 1: Concentrated Warm Golden Bulb Center Bloom */}
+          {/* PRE-RENDERED LAYER 1: Concentrated Warm Golden Bulb Center Bloom (no filter: blur) */}
           <div
-            className="pointer-events-none absolute top-[88px] left-1/2 -translate-x-1/2 w-56 h-36 rounded-full"
+            className="pointer-events-none absolute top-[82px] left-1/2 w-72 h-44 rounded-full"
             style={{
-              opacity: isLightOn ? 0.92 : 0,
-              transition: 'opacity 0.6s ease',
+              opacity: isLightOn ? 0.95 : 0,
+              transform: isLightOn
+                ? 'translate3d(-50%, 0, 0) scale3d(1, 1, 1)'
+                : 'translate3d(-50%, 0, 0) scale3d(0.92, 0.92, 1)',
+              transformOrigin: 'top center',
+              willChange: 'opacity, transform',
+              transition:
+                'opacity 650ms cubic-bezier(0.16, 1, 0.3, 1), transform 650ms cubic-bezier(0.16, 1, 0.3, 1)',
               mixBlendMode: 'screen',
               background:
-                'radial-gradient(circle at 50% 25%, rgba(254, 240, 138, 0.95) 0%, rgba(245, 158, 11, 0.55) 45%, transparent 75%)',
-              filter: 'blur(18px)',
+                'radial-gradient(ellipse 52% 52% at 50% 34%, rgba(254, 249, 195, 0.88) 0%, rgba(253, 224, 71, 0.44) 36%, rgba(245, 158, 11, 0.16) 66%, transparent 94%)',
             }}
           />
 
-          {/* LAYER 2: Realistic 45-degree Volumetric Light Cone radiating from lampshade mouth over the Login Form */}
+          {/* PRE-RENDERED LAYER 2: Feathered 45-degree Volumetric Spotlight Cone (no dynamic blur) */}
           <div
-            className="pointer-events-none absolute top-[102px] left-1/2 -translate-x-1/2 origin-top"
+            className="pointer-events-none absolute top-[102px] left-1/2"
             style={{
-              width: '860px',
-              height: '740px',
-              opacity: isLightOn ? 0.9 : 0,
-              transform: isLightOn ? 'scale(1)' : 'scale(0.86)',
-              transition: 'opacity 0.6s ease, transform 0.6s ease',
+              width: '880px',
+              height: '760px',
+              opacity: isLightOn ? 1 : 0,
+              transform: isLightOn
+                ? 'translate3d(-50%, 0, 0) scale3d(1, 1, 1)'
+                : 'translate3d(-50%, 0, 0) scale3d(0.92, 0.92, 1)',
+              transformOrigin: 'top center',
+              willChange: 'opacity, transform',
+              transition:
+                'opacity 650ms cubic-bezier(0.16, 1, 0.3, 1), transform 650ms cubic-bezier(0.16, 1, 0.3, 1)',
               mixBlendMode: 'screen',
-              background:
-                'conic-gradient(from 180deg at 50% 0%, transparent 155deg, rgba(254, 240, 138, 0.16) 166deg, rgba(254, 249, 195, 0.36) 180deg, rgba(245, 158, 11, 0.16) 194deg, transparent 205deg)',
-              filter: 'blur(28px)',
+              background: [
+                'radial-gradient(ellipse 46% 52% at 50% 6%, rgba(254, 240, 138, 0.28) 0%, rgba(245, 158, 11, 0.11) 48%, transparent 86%)',
+                'conic-gradient(from 180deg at 50% 0%, transparent 144deg, rgba(254, 240, 138, 0.05) 156deg, rgba(254, 249, 195, 0.22) 172deg, rgba(254, 249, 195, 0.3) 180deg, rgba(254, 249, 195, 0.22) 188deg, rgba(245, 158, 11, 0.05) 204deg, transparent 216deg)',
+              ].join(', '),
               maskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 65%, transparent 100%)',
+                'radial-gradient(ellipse 68% 92% at 50% 0%, rgba(0,0,0,0.98) 0%, rgba(0,0,0,0.62) 56%, transparent 98%)',
               WebkitMaskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 65%, transparent 100%)',
+                'radial-gradient(ellipse 68% 92% at 50% 0%, rgba(0,0,0,0.98) 0%, rgba(0,0,0,0.62) 56%, transparent 98%)',
             }}
           />
 
@@ -226,7 +302,14 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
           >
             <defs>
               {/* Brushed Brass Hardware */}
-              <linearGradient id="brassCap" x1="88" y1="0" x2="122" y2="0" gradientUnits="userSpaceOnUse">
+              <linearGradient
+                id="brassCap"
+                x1="88"
+                y1="0"
+                x2="122"
+                y2="0"
+                gradientUnits="userSpaceOnUse"
+              >
                 <stop offset="0%" stopColor="#8A6619" />
                 <stop offset="32%" stopColor="#F0D27A" />
                 <stop offset="55%" stopColor="#D4AF37" />
@@ -235,7 +318,14 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
               </linearGradient>
 
               {/* Matte Deep Navy Velvet Lampshade Exterior */}
-              <linearGradient id="navyVelvet" x1="22" y1="30" x2="188" y2="112" gradientUnits="userSpaceOnUse">
+              <linearGradient
+                id="navyVelvet"
+                x1="22"
+                y1="30"
+                x2="188"
+                y2="112"
+                gradientUnits="userSpaceOnUse"
+              >
                 <stop offset="0%" stopColor="#0F172A" />
                 <stop offset="38%" stopColor="#1E293B" />
                 <stop offset="72%" stopColor="#111827" />
@@ -259,31 +349,26 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
 
             {/* 1. Brushed Brass Cord Grip & Socket Cap */}
             <rect x="98" y="0" width="14" height="8" rx="3" fill="url(#brassCap)" />
-            <path
-              d="M86 10 C86 6 124 6 124 10 L127 24 L83 24 Z"
-              fill="url(#brassCap)"
-            />
+            <path d="M86 10 C86 6 124 6 124 10 L127 24 L83 24 Z" fill="url(#brassCap)" />
             <rect x="81" y="21" width="48" height="4" rx="2" fill="#E6C767" opacity="0.85" />
 
-            {/* 2. Inner Warm Gold Cavity Opening (seen from below the bell rim) */}
-            <path
-              d="M22 108 Q105 78 188 108 Q105 136 22 108 Z"
-              fill="url(#goldInterior)"
-            />
+            {/* 2. Inner Warm Gold Cavity Opening */}
+            <path d="M22 108 Q105 78 188 108 Q105 136 22 108 Z" fill="url(#goldInterior)" />
 
             {/* Soft warm inner glow when ON */}
-            {isLightOn && (
-              <ellipse
-                cx="105"
-                cy="108"
-                rx="64"
-                ry="16"
-                fill="#FDE68A"
-                opacity="0.48"
-              />
-            )}
+            <ellipse
+              cx="105"
+              cy="108"
+              rx="64"
+              ry="16"
+              fill="#FDE68A"
+              style={{
+                opacity: isLightOn ? 0.48 : 0,
+                transition: 'opacity 400ms ease',
+              }}
+            />
 
-            {/* 3. Inside Socket Base & Frosted Edison Bulb (nestled inside bell opening) */}
+            {/* 3. Inside Socket Base & Frosted Edison Bulb */}
             <rect x="97" y="88" width="16" height="8" rx="2" fill="url(#brassCap)" />
             <path
               d="M99 95 C95 99 92 104 92 110 C92 118 98 123 105 123 C112 123 118 118 118 110 C118 104 115 99 111 95 Z"
@@ -300,7 +385,7 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
               strokeLinejoin="round"
             />
 
-            {/* 4. Inner-Right Brass Pull-Switch Bracket & Eyelet (attachment point inside dome to the right of bulb) */}
+            {/* 4. Inner-Right Brass Pull-Switch Bracket & Eyelet */}
             <path
               d="M113 92 L134 95 L134 100 L128 100"
               stroke="url(#brassCap)"
@@ -316,14 +401,14 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
               strokeWidth="0.9"
             />
 
-            {/* 5. Outer Bell Lampshade Dome (matte navy velvet + 1.5px gold rim, sits ABOVE/BEHIND the open mouth so cord exits cleanly below rim) */}
+            {/* 5. Outer Bell Lampshade Dome */}
             <path
               d="M83 24 C66 32 42 62 22 108 Q105 78 188 108 C168 62 144 32 127 24 Z"
               fill="url(#navyVelvet)"
               stroke="#334155"
               strokeWidth="0.8"
             />
-            {/* Subtle velvet specular highlight on left shoulder */}
+            {/* Subtle velvet specular highlight */}
             <path
               d="M84 30 C69 40 50 66 34 100"
               stroke="rgba(148,163,184,0.18)"
@@ -346,242 +431,269 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
             />
           </svg>
 
-          {/* Interactive Beaded Brass Pull Chain & Carved Teardrop Tassel */}
-          {/* Positioned accurately at x=132/210 (right=78px from right edge of 210px SVG, i.e. 27px right of center!) and top=101px (inside socket eyelet) */}
+          {/* Zero-Reflow Beaded Brass Pull Chain & Tassel Clip Window anchored at eyelet (132px, 101px) */}
           <div
-            onPointerDown={handleCordPointerDown}
-            role="button"
-            tabIndex={0}
-            aria-label={isLightOn ? t.pullToTurnOff : t.pullToTurnOn}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                setIsLightOn((prev) => !prev);
-              }
-            }}
             style={{ left: '132px', top: '101px', transform: 'translateX(-50%)' }}
-            className="absolute z-30 flex flex-col items-center cursor-grab active:cursor-grabbing group px-4 pb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-full"
+            className="absolute z-30 h-[220px] w-[220px] overflow-hidden pointer-events-none flex justify-center"
           >
-            {/* Fine Metallic Brass Beaded Chain */}
-            <motion.div
-              style={{ scaleY: cordScaleY, originY: 0 }}
-              className="flex flex-col items-center gap-[2.5px] pt-0.5 pb-0.5"
+            <div
+              onPointerDown={handleCordPointerDown}
+              role="button"
+              tabIndex={0}
+              aria-label={isLightOn ? t.pullToTurnOff : t.pullToTurnOn}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleToggleViaKeyboard();
+                }
+              }}
+              style={{
+                transform: `translate3d(0, ${pullOffset}px, 0)`,
+                willChange: 'transform',
+                transition: isDraggingCord
+                  ? 'none'
+                  : 'transform 500ms cubic-bezier(0.34, 1.56, 0.64, 1)',
+              }}
+              className="pointer-events-auto flex flex-col items-center cursor-grab active:cursor-grabbing group px-6 pb-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-full"
             >
-              {Array.from({ length: 16 }).map((_, idx) => (
-                <span
-                  key={idx}
-                  className="block w-[3.5px] h-[3.5px] rounded-full shadow-[0_0_5px_rgba(212,175,55,0.6)] transition-transform group-hover:scale-110"
-                  style={{
-                    background: 'radial-gradient(circle at 30% 30%, #FEF08A, #D4AF37 60%, #8A6619)',
-                  }}
-                />
-              ))}
-            </motion.div>
-
-            {/* Carved Brass Teardrop Tassel */}
-            <motion.div style={{ y: springY }} className="flex flex-col items-center -mt-0.5">
-              <svg
-                width="18"
-                height="28"
-                viewBox="0 0 18 28"
-                fill="none"
-                className="drop-shadow-[0_4px_10px_rgba(212,175,55,0.55)] group-hover:scale-110 transition-transform"
-                aria-hidden="true"
+              {/* Pre-built max-length brass beaded chain: top spare beads emerge smoothly from eyelet */}
+              <div
+                className="flex flex-col items-center gap-[2.5px] pb-0.5"
+                style={{ marginTop: `${-(SPARE_BEAD_COUNT * 6)}px` }}
               >
-                <defs>
-                  <linearGradient id="tasselGrad" x1="2" y1="2" x2="16" y2="26" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#FEF08A" />
-                    <stop offset="45%" stopColor="#D4AF37" />
-                    <stop offset="100%" stopColor="#78530E" />
-                  </linearGradient>
-                </defs>
-                {/* Top collar ring */}
-                <circle cx="9" cy="3" r="2.2" fill="#D4AF37" stroke="#FEF08A" strokeWidth="0.6" />
-                {/* Carved teardrop pendant */}
-                <path
-                  d="M9 5 C12 9 15.5 14.5 15.5 19.2 C15.5 23.2 12.6 26.5 9 26.5 C5.4 26.5 2.5 23.2 2.5 19.2 C2.5 14.5 6 9 9 5 Z"
-                  fill="url(#tasselGrad)"
-                  stroke="#FDE68A"
-                  strokeWidth="0.6"
-                />
-                {/* Etched mid-band detail */}
-                <path d="M3.5 18 Q9 20.5 14.5 18" stroke="#78530E" strokeWidth="0.8" opacity="0.65" />
-                <circle cx="7" cy="17" r="1.4" fill="#FFFBEB" opacity="0.55" />
-              </svg>
-            </motion.div>
+                {CHAIN_BEADS.map((idx) => (
+                  <span
+                    key={idx}
+                    className="block w-[3.5px] h-[3.5px] rounded-full shadow-[0_0_5px_rgba(212,175,55,0.6)] transition-transform group-hover:scale-110"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 30% 30%, #FEF08A, #D4AF37 60%, #8A6619)',
+                    }}
+                  />
+                ))}
+              </div>
 
-            {/* Bilingual Hint Text cleanly beneath tassel */}
-            <motion.span
-              animate={{ y: [0, 3, 0] }}
-              transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-              className={`mt-1.5 text-xs font-semibold tracking-wide whitespace-nowrap transition-colors duration-300 ${
-                isLightOn
-                  ? 'text-white/90 group-hover:text-white drop-shadow'
-                  : 'text-[#F5D061] group-hover:text-[#FEF08A]'
-              }`}
-            >
-              {isLightOn ? t.pullToTurnOff : t.pullToTurnOn}
-            </motion.span>
+              {/* Carved Brass Teardrop Tassel */}
+              <div className="flex flex-col items-center -mt-0.5">
+                <svg
+                  width="18"
+                  height="28"
+                  viewBox="0 0 18 28"
+                  fill="none"
+                  className="drop-shadow-[0_4px_10px_rgba(212,175,55,0.55)] group-hover:scale-110 transition-transform"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient
+                      id="tasselGrad"
+                      x1="2"
+                      y1="2"
+                      x2="16"
+                      y2="26"
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop offset="0%" stopColor="#FEF08A" />
+                      <stop offset="45%" stopColor="#D4AF37" />
+                      <stop offset="100%" stopColor="#78530E" />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx="9"
+                    cy="3"
+                    r="2.2"
+                    fill="#D4AF37"
+                    stroke="#FEF08A"
+                    strokeWidth="0.6"
+                  />
+                  <path
+                    d="M9 5 C12 9 15.5 14.5 15.5 19.2 C15.5 23.2 12.6 26.5 9 26.5 C5.4 26.5 2.5 23.2 2.5 19.2 C2.5 14.5 6 9 9 5 Z"
+                    fill="url(#tasselGrad)"
+                    stroke="#FDE68A"
+                    strokeWidth="0.6"
+                  />
+                  <path
+                    d="M3.5 18 Q9 20.5 14.5 18"
+                    stroke="#78530E"
+                    strokeWidth="0.8"
+                    opacity="0.65"
+                  />
+                  <circle cx="7" cy="17" r="1.4" fill="#FFFBEB" opacity="0.55" />
+                </svg>
+              </div>
+
+              {/* Bilingual Hint Text cleanly beneath tassel */}
+              <span
+                className={`cord-hint-float mt-1.5 text-xs font-semibold tracking-wide whitespace-nowrap transition-colors duration-300 ${
+                  isLightOn
+                    ? 'text-white/90 group-hover:text-white drop-shadow'
+                    : 'text-[#F5D061] group-hover:text-[#FEF08A]'
+                }`}
+              >
+                {isLightOn ? t.pullToTurnOff : t.pullToTurnOn}
+              </span>
+            </div>
           </div>
-        </motion.div>
+        </div>
       </div>
 
-      {/* Organic Blob Glass Sign In Form — Guaranteed 44px+ clearance below pull-cord hint */}
-      <AnimatePresence>
-        {isLightOn && (
-          <motion.div
-            key="login-card-wrapper"
-            initial={{ opacity: 0, y: 24, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: isLoggingIn ? 1.03 : 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.94 }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-20 mt-[198px] sm:mt-[204px] w-full max-w-[440px] flex items-center justify-center"
+      {/* Pre-mounted Organic Blob Glass Sign In Form (Zero DOM Mount Lag, 120ms Staggered Reveal) */}
+      <div
+        aria-hidden={!isLightOn}
+        style={{
+          opacity: isLightOn ? 1 : 0,
+          transform: isLightOn
+            ? isLoggingIn
+              ? 'translate3d(0, 0, 0) scale(1.03)'
+              : 'translate3d(0, 0, 0) scale(1)'
+            : 'translate3d(0, 24px, 0) scale(0.96)',
+          pointerEvents: isLightOn ? 'auto' : 'none',
+          willChange: 'opacity, transform',
+          transition: isLightOn
+            ? 'opacity 600ms ease 120ms, transform 650ms cubic-bezier(0.16, 1, 0.3, 1) 120ms'
+            : 'opacity 450ms ease 0ms, transform 500ms cubic-bezier(0.16, 1, 0.3, 1) 0ms',
+        }}
+        className="relative z-20 mt-[198px] sm:mt-[204px] w-full max-w-[440px] flex items-center justify-center"
+      >
+        {/* PRE-RENDERED LAYER 3A: Feathered Indigo-Blue-Pink Spotlight Halo (no blur-3xl) */}
+        <div
+          className="pointer-events-none absolute -inset-16 rounded-full"
+          style={{
+            background:
+              'radial-gradient(ellipse 68% 64% at 50% 48%, rgba(99, 102, 241, 0.56) 0%, rgba(59, 130, 246, 0.42) 38%, rgba(236, 72, 153, 0.34) 64%, transparent 88%)',
+          }}
+        />
+
+        {/* LAYER 3B: Organic Blob Purple/Pink Ambient Rim */}
+        <div className="organic-blob-back absolute -inset-5 pointer-events-none" />
+
+        {/* Layer 2 Glass Card with Warm Golden Top Spotlight Kiss */}
+        <div
+          key={shakeKey}
+          className={`organic-blob-front relative w-full px-8 sm:px-11 pt-16 pb-10 text-white ${
+            errorMsg ? 'animate-shake' : ''
+          }`}
+        >
+          {/* Warm golden spotlight sheen kissing the top of the card & logo */}
+          <div
+            className="pointer-events-none absolute inset-0 rounded-[inherit]"
+            style={{
+              background:
+                'radial-gradient(ellipse 75% 42% at 50% 0%, rgba(254, 240, 138, 0.34) 0%, rgba(245, 158, 11, 0.12) 45%, transparent 78%)',
+            }}
+          />
+
+          {/* Protruding Top Pure White 3D Glossy Orb with Warm Spotlight Rim */}
+          <div
+            className="absolute -top-12 left-1/2 -translate-x-1/2 w-24 h-24 rounded-full flex items-center justify-center ring-4 ring-amber-100/75 p-2 z-10"
+            style={{
+              background: 'radial-gradient(circle at 42% 20%, #ffffff 0%, #fffbeb 48%, #e2e8f0 100%)',
+              boxShadow:
+                '0 0 36px rgba(254, 240, 138, 0.65), 0 18px 40px -6px rgba(15,23,42,0.55), inset 0 3px 4px rgba(255,255,255,1), inset 0 -4px 8px rgba(148,163,184,0.25)',
+            }}
           >
-            {/* LAYER 3A: Indigo-Blue-Pink Neon Spotlight Halo directly behind Form */}
-            <div
-              className="pointer-events-none absolute -inset-12 rounded-full blur-3xl"
-              style={{
-                background:
-                  'radial-gradient(circle at 50% 45%, rgba(99, 102, 241, 0.72) 0%, rgba(59, 130, 246, 0.56) 42%, rgba(236, 72, 153, 0.52) 72%, transparent 95%)',
-              }}
-            />
+            <ThaiVietLogo variant="stacked" />
+          </div>
 
-            {/* LAYER 3B: Organic Blob Purple/Pink Ambient Rim */}
-            <div className="organic-blob-back absolute -inset-5 pointer-events-none" />
+          {/* Heading */}
+          <div className="relative text-center mb-6">
+            <h1 className="font-display text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
+              {t.title}
+            </h1>
+            <p className="mt-1.5 text-xs font-medium text-white/90 tracking-wide">
+              {t.subtitle}
+            </p>
+          </div>
 
-            {/* Layer 2 Glass Card with Warm Golden Top Spotlight Kiss */}
-            <div
-              key={shakeKey}
-              className={`organic-blob-front relative w-full px-8 sm:px-11 pt-16 pb-10 text-white ${
-                errorMsg ? 'animate-shake' : ''
-              }`}
-            >
-              {/* Warm golden spotlight sheen kissing the top of the card & logo */}
-              <div
-                className="pointer-events-none absolute inset-0 rounded-[inherit]"
-                style={{
-                  background:
-                    'radial-gradient(ellipse 75% 42% at 50% 0%, rgba(254, 240, 138, 0.34) 0%, rgba(245, 158, 11, 0.12) 45%, transparent 78%)',
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* ID / Username Field */}
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-cyan-300 via-blue-500 to-purple-600 flex items-center justify-center shadow-[0_10px_22px_-4px_rgba(37,99,235,0.55),inset_0_2px_2px_rgba(255,255,255,0.65)] border border-white/40">
+                <User className="w-5 h-5 text-white drop-shadow-sm" />
+              </div>
+              <input
+                type="text"
+                value={username}
+                disabled={!isLightOn || isLoggingIn}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (errorMsg) setErrorMsg('');
                 }}
+                placeholder={t.idPlaceholder}
+                autoComplete="username"
+                aria-label={t.idPlaceholder}
+                className="w-full h-11 px-5 rounded-full bg-white/20 border border-white/75 text-white placeholder-white/80 text-sm font-medium focus:outline-none focus:bg-white/30 focus:border-white transition-all shadow-[inset_0_2px_6px_rgba(15,23,42,0.18),0_4px_14px_rgba(15,23,42,0.12)]"
               />
+            </div>
 
-              {/* Protruding Top Pure White 3D Glossy Orb with Warm Spotlight Rim */}
-              <div
-                className="absolute -top-12 left-1/2 -translate-x-1/2 w-24 h-24 rounded-full flex items-center justify-center ring-4 ring-amber-100/75 p-2 z-10"
+            {/* Password Field */}
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-blue-400 via-indigo-500 to-fuchsia-600 flex items-center justify-center shadow-[0_10px_22px_-4px_rgba(147,51,234,0.55),inset_0_2px_2px_rgba(255,255,255,0.65)] border border-white/40">
+                <Lock className="w-5 h-5 text-white drop-shadow-sm" />
+              </div>
+              <div className="relative w-full">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  disabled={!isLightOn || isLoggingIn}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errorMsg) setErrorMsg('');
+                  }}
+                  placeholder={t.passwordPlaceholder}
+                  autoComplete="current-password"
+                  aria-label={t.passwordPlaceholder}
+                  className="w-full h-11 pl-5 pr-11 rounded-full bg-white/15 border border-white/70 text-white placeholder-white/75 text-sm font-medium focus:outline-none focus:bg-white/25 focus:border-white transition-all shadow-inner"
+                />
+                <button
+                  type="button"
+                  disabled={!isLightOn || isLoggingIn}
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? t.hidePassword : t.showPassword}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-white/80 hover:text-white transition-colors rounded-full cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Remember Me */}
+            <div className="flex items-center justify-between pt-1 px-1">
+              <label className="inline-flex items-center gap-2.5 cursor-pointer text-xs font-medium text-white/90 hover:text-white">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  disabled={!isLightOn || isLoggingIn}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 rounded accent-cyan-400 cursor-pointer"
+                />
+                <span>{t.rememberMe}</span>
+              </label>
+            </div>
+
+            {/* Error Message */}
+            {errorMsg && (
+              <div className="flex items-start gap-2 rounded-2xl bg-rose-950/70 border border-rose-300/45 px-4 py-2.5 text-xs text-rose-100 shadow-md">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-300 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {/* Pill Submit Button */}
+            <div className="pt-2">
+              <button
+                type="submit"
+                disabled={!isLightOn || isLoggingIn}
+                className="w-full h-12 rounded-full font-display font-bold text-sm tracking-widest text-white uppercase shadow-[0_12px_28px_rgba(217,70,239,0.42)] hover:shadow-[0_16px_36px_rgba(6,182,212,0.55)] hover:scale-[1.025] active:scale-[0.985] transition-all duration-200 cursor-pointer border border-white/35"
                 style={{
-                  background: 'radial-gradient(circle at 42% 20%, #ffffff 0%, #fffbeb 48%, #e2e8f0 100%)',
-                  boxShadow:
-                    '0 0 36px rgba(254, 240, 138, 0.65), 0 18px 40px -6px rgba(15,23,42,0.55), inset 0 3px 4px rgba(255,255,255,1), inset 0 -4px 8px rgba(148,163,184,0.25)',
+                  background: 'linear-gradient(90deg, #06B6D4 0%, #6366F1 50%, #D946EF 100%)',
                 }}
               >
-                <ThaiVietLogo variant="stacked" />
-              </div>
-
-              {/* Heading */}
-              <div className="relative text-center mb-6">
-                <h1 className="font-display text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
-                  {t.title}
-                </h1>
-                <p className="mt-1.5 text-xs font-medium text-white/90 tracking-wide">
-                  {t.subtitle}
-                </p>
-              </div>
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                {/* ID / Username Field */}
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-cyan-300 via-blue-500 to-purple-600 flex items-center justify-center shadow-[0_10px_22px_-4px_rgba(37,99,235,0.55),inset_0_2px_2px_rgba(255,255,255,0.65)] border border-white/40">
-                    <User className="w-5 h-5 text-white drop-shadow-sm" />
-                  </div>
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => {
-                      setUsername(e.target.value);
-                      if (errorMsg) setErrorMsg('');
-                    }}
-                    placeholder={t.idPlaceholder}
-                    autoComplete="username"
-                    aria-label={t.idPlaceholder}
-                    className="w-full h-11 px-5 rounded-full bg-white/20 border border-white/75 text-white placeholder-white/80 text-sm font-medium focus:outline-none focus:bg-white/30 focus:border-white transition-all shadow-[inset_0_2px_6px_rgba(15,23,42,0.18),0_4px_14px_rgba(15,23,42,0.12)]"
-                  />
-                </div>
-
-                {/* Password Field */}
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-blue-400 via-indigo-500 to-fuchsia-600 flex items-center justify-center shadow-[0_10px_22px_-4px_rgba(147,51,234,0.55),inset_0_2px_2px_rgba(255,255,255,0.65)] border border-white/40">
-                    <Lock className="w-5 h-5 text-white drop-shadow-sm" />
-                  </div>
-                  <div className="relative w-full">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                        if (errorMsg) setErrorMsg('');
-                      }}
-                      placeholder={t.passwordPlaceholder}
-                      autoComplete="current-password"
-                      aria-label={t.passwordPlaceholder}
-                      className="w-full h-11 pl-5 pr-11 rounded-full bg-white/15 border border-white/70 text-white placeholder-white/75 text-sm font-medium focus:outline-none focus:bg-white/25 focus:border-white transition-all shadow-inner"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((s) => !s)}
-                      aria-label={showPassword ? t.hidePassword : t.showPassword}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-white/80 hover:text-white transition-colors rounded-full cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Remember Me */}
-                <div className="flex items-center justify-between pt-1 px-1">
-                  <label className="inline-flex items-center gap-2.5 cursor-pointer text-xs font-medium text-white/90 hover:text-white">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 rounded accent-cyan-400 cursor-pointer"
-                    />
-                    <span>{t.rememberMe}</span>
-                  </label>
-                </div>
-
-                {/* Error Message */}
-                <AnimatePresence>
-                  {errorMsg && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      className="flex items-start gap-2 rounded-2xl bg-rose-950/70 border border-rose-300/45 px-4 py-2.5 text-xs text-rose-100 shadow-md"
-                    >
-                      <AlertCircle className="w-4 h-4 shrink-0 text-rose-300 mt-0.5" />
-                      <span>{errorMsg}</span>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                {/* Pill Submit Button */}
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={isLoggingIn}
-                    className="w-full h-12 rounded-full font-display font-bold text-sm tracking-widest text-white uppercase shadow-[0_12px_28px_rgba(217,70,239,0.42)] hover:shadow-[0_16px_36px_rgba(6,182,212,0.55)] hover:scale-[1.025] active:scale-[0.985] transition-all duration-200 cursor-pointer border border-white/35"
-                    style={{
-                      background: 'linear-gradient(90deg, #06B6D4 0%, #6366F1 50%, #D946EF 100%)',
-                    }}
-                  >
-                    {isLoggingIn ? t.submittingBtn : t.submitBtn}
-                  </button>
-                </div>
-              </form>
+                {isLoggingIn ? t.submittingBtn : t.submitBtn}
+              </button>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </form>
+        </div>
+      </div>
     </motion.div>
   );
 };
