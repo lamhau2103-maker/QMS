@@ -81,6 +81,21 @@ export interface FarmGroupKpi {
   ncMi: number;
   avgScoreBefore: number;
   avgScoreAfter: number;
+  avgReplyCR?: number;
+  avgReplyMA?: number;
+  avgReplyMi?: number;
+}
+
+export interface FarmGroupComparisonMetrics {
+  ncCR: number;
+  ncMA: number;
+  ncMi: number;
+  replyCR: number;
+  replyMA: number;
+  replyMi: number;
+  avgScoreBefore: number;
+  avgScoreAfter: number;
+  auditedFarms: number;
 }
 
 export interface GradeCounts {
@@ -166,4 +181,7 @@ export interface QmsApiPayload {
 export interface GlobalFilters {
   farmGroup: FarmGroupFilter;
   weekly: string;
+  weekFilter: 'all' | number;
+  dateFrom: string;
+  dateTo: string;
 }

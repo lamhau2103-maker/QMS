@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
+  Calendar,
   CalendarCheck2,
   ClipboardCheck,
   ExternalLink,
@@ -9,6 +10,7 @@ import {
   LightbulbOff,
   Menu,
   RefreshCw,
+  RotateCcw,
   Settings,
   X,
 } from 'lucide-react';
@@ -18,7 +20,11 @@ import {
   GlobalFilters,
   NavTab,
 } from '../types/qms';
-import { ComputedQmsData } from '../utils/qmsFilters';
+import {
+  ComputedQmsData,
+  formatShortDayMonth,
+  getWeek2027DateRange,
+} from '../utils/qmsFilters';
 import { Language, TRANSLATIONS } from '../i18n/translations';
 import { LanguageSwitcher, ThaiVietLogo, ThaiVietLotusSvg } from './BrandAssets';
 
@@ -99,6 +105,20 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   ];
 
   const activeNav = navItems.find((n) => n.id === activeTab) || navItems[0];
+
+  const weekFilterOptions = useMemo(() => {
+    return Array.from({ length: 52 }, (_, idx) => {
+      const weekNum = idx + 1;
+      const { start, end } = getWeek2027DateRange(weekNum);
+      return {
+        value: weekNum,
+        label: `${t.shell.weekPrefix} ${weekNum} (${formatShortDayMonth(start)}–${formatShortDayMonth(end)})`,
+      };
+    });
+  }, [t.shell.weekPrefix]);
+
+  const activeWeeklyText =
+    filters.weekFilter !== 'all' ? `WEEKLY ${filters.weekFilter}/52` : filters.weekly;
 
   const handleSaveUrl = (e: React.FormEvent) => {
     e.preventDefault();
@@ -236,7 +256,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                 <div className="text-[11px] text-slate-500 flex items-center gap-1.5 truncate leading-tight">
                   <span className="font-semibold text-slate-700">{t.shell.systemName}</span>
                   <span aria-hidden="true">•</span>
-                  <span className="font-mono-num">{filters.weekly}</span>
+                  <span className="font-mono-num">{activeWeeklyText}</span>
                 </div>
               </div>
             </div>
@@ -278,8 +298,8 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
             </div>
           </div>
 
-          {/* Slim Synchronized Global Filter Ribbon (Farm Group Only, Left-Aligned) */}
-          <div className="mt-2 pt-1.5 pb-1.5 border-t border-white/60 flex items-center justify-start">
+          {/* Slim Synchronized Global Filter Ribbon (Farm Group + Weekly & Date Range) */}
+          <div className="mt-2 pt-1.5 pb-1.5 border-t border-white/60 flex flex-wrap items-center justify-between gap-2">
             {/* Farm Group Segmented Switch */}
             <div className="flex flex-wrap items-center gap-1 p-0.5 rounded-xl juicy-tile">
               {(
@@ -301,6 +321,77 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
                   {opt.label}
                 </button>
               ))}
+            </div>
+
+            {/* Weekly & Date Range Time Filters */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Week Dropdown */}
+              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-xl juicy-tile h-8">
+                <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <select
+                  value={filters.weekFilter === 'all' ? 'all' : String(filters.weekFilter)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    onUpdateFilter({
+                      weekFilter: val === 'all' ? 'all' : Number(val),
+                    });
+                  }}
+                  aria-label={t.shell.allWeeks}
+                  className="bg-transparent text-[11px] font-semibold text-slate-800 focus:outline-none cursor-pointer pr-1"
+                >
+                  <option value="all">{t.shell.allWeeks}</option>
+                  {weekFilterOptions.map((opt) => (
+                    <option key={opt.value} value={String(opt.value)}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Date Range: From -> To */}
+              <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-0.5 rounded-xl juicy-tile h-8">
+                <label className="flex items-center gap-1 text-[10.5px] font-semibold text-slate-500">
+                  <span className="whitespace-nowrap">{t.shell.dateFromLabel}</span>
+                  <input
+                    type="date"
+                    value={filters.dateFrom}
+                    onChange={(e) => onUpdateFilter({ dateFrom: e.target.value })}
+                    aria-label={t.shell.dateFromLabel}
+                    className="bg-transparent text-[11px] font-mono-num font-semibold text-slate-800 focus:outline-none cursor-pointer w-[112px]"
+                  />
+                </label>
+                <span className="text-slate-300 text-xs" aria-hidden="true">
+                  –
+                </span>
+                <label className="flex items-center gap-1 text-[10.5px] font-semibold text-slate-500">
+                  <span className="whitespace-nowrap">{t.shell.dateToLabel}</span>
+                  <input
+                    type="date"
+                    value={filters.dateTo}
+                    onChange={(e) => onUpdateFilter({ dateTo: e.target.value })}
+                    aria-label={t.shell.dateToLabel}
+                    className="bg-transparent text-[11px] font-mono-num font-semibold text-slate-800 focus:outline-none cursor-pointer w-[112px]"
+                  />
+                </label>
+              </div>
+
+              {/* Reset Time Filter Button */}
+              {data.isTimeFiltered && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateFilter({
+                      weekFilter: 'all',
+                      dateFrom: '',
+                      dateTo: '',
+                    })
+                  }
+                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-rose-50/90 hover:bg-rose-100 border border-rose-200/80 text-rose-700 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3 shrink-0" />
+                  <span>{t.shell.resetFilter}</span>
+                </button>
+              )}
             </div>
           </div>
         </header>

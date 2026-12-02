@@ -50,6 +50,9 @@ export default function App() {
   const [filters, setFilters] = useState<GlobalFilters>({
     farmGroup: 'all',
     weekly: FALLBACK_QMS_DATA.meta.weekly || 'WEEKLY 1/52',
+    weekFilter: 'all',
+    dateFrom: '',
+    dateTo: '',
   });
 
   const fetchQmsData = useCallback(async (targetUrl: string) => {

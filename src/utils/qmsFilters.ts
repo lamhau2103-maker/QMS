@@ -2,6 +2,8 @@ import {
   AnnualPlanItem,
   ClauseItem,
   FarmAuditRecord,
+  FarmGroupComparisonMetrics,
+  FarmGroupData,
   GcnRecord,
   GcnStatusFilter,
   GcnSummary,
@@ -69,6 +71,126 @@ export function isOutdatedUpdate(updateStatus: string | null | undefined): boole
   return u.includes('quá hạn') || u.includes('เก่าเกิน') || u.includes('> 6');
 }
 
+export function parseLocalDate(str: string | null | undefined): Date | null {
+  if (!str) return null;
+  const trimmed = str.trim();
+  if (!trimmed) return null;
+
+  // Match YYYY-MM-DD (also handles ISO strings starting with YYYY-MM-DD)
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(trimmed);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    if (y > 1900 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return new Date(y, m - 1, d, 12, 0, 0, 0);
+    }
+  }
+
+  // Match DD/MM/YYYY
+  const dmyMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(trimmed);
+  if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const m = Number(dmyMatch[2]);
+    const y = Number(dmyMatch[3]);
+    if (y > 1900 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return new Date(y, m - 1, d, 12, 0, 0, 0);
+    }
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate(), 12, 0, 0, 0);
+}
+
+export function getWeek2027DateRange(weekNum: number): { start: Date; end: Date } {
+  const safeWeek = Math.max(1, Math.min(52, Math.floor(weekNum)));
+  const start = new Date(2027, 0, 1 + (safeWeek - 1) * 7, 0, 0, 0, 0);
+  const end =
+    safeWeek === 52
+      ? new Date(2027, 11, 31, 23, 59, 59, 999)
+      : new Date(2027, 0, 1 + safeWeek * 7 - 1, 23, 59, 59, 999);
+  return { start, end };
+}
+
+export function formatShortDayMonth(d: Date): string {
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}`;
+}
+
+export function hasActiveTimeFilter(filters: GlobalFilters): boolean {
+  return (
+    filters.weekFilter !== 'all' ||
+    Boolean(filters.dateFrom.trim()) ||
+    Boolean(filters.dateTo.trim())
+  );
+}
+
+export function farmMatchesTimeFilter(farm: FarmAuditRecord, filters: GlobalFilters): boolean {
+  if (!hasActiveTimeFilter(filters)) return true;
+
+  const candidateDates = [parseLocalDate(farm.auditDate), parseLocalDate(farm.reportSentDate)].filter(
+    (d): d is Date => d !== null
+  );
+
+  if (candidateDates.length === 0) return false;
+
+  const weekRange =
+    typeof filters.weekFilter === 'number' ? getWeek2027DateRange(filters.weekFilter) : null;
+
+  const fromParsed = parseLocalDate(filters.dateFrom);
+  const toParsed = parseLocalDate(filters.dateTo);
+  const fromStart = fromParsed
+    ? new Date(fromParsed.getFullYear(), fromParsed.getMonth(), fromParsed.getDate(), 0, 0, 0, 0)
+    : null;
+  const toEnd = toParsed
+    ? new Date(toParsed.getFullYear(), toParsed.getMonth(), toParsed.getDate(), 23, 59, 59, 999)
+    : null;
+
+  return candidateDates.some((d) => {
+    const t = d.getTime();
+    if (weekRange && (t < weekRange.start.getTime() || t > weekRange.end.getTime())) {
+      return false;
+    }
+    if (fromStart && t < fromStart.getTime()) {
+      return false;
+    }
+    if (toEnd && t > toEnd.getTime()) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function getActiveMonthMask(filters: GlobalFilters): boolean[] | null {
+  if (!hasActiveTimeFilter(filters)) return null;
+
+  const weekRange =
+    typeof filters.weekFilter === 'number' ? getWeek2027DateRange(filters.weekFilter) : null;
+  const fromParsed = parseLocalDate(filters.dateFrom);
+  const toParsed = parseLocalDate(filters.dateTo);
+
+  const startMs = Math.max(
+    weekRange ? weekRange.start.getTime() : -Infinity,
+    fromParsed
+      ? new Date(fromParsed.getFullYear(), fromParsed.getMonth(), fromParsed.getDate(), 0, 0, 0, 0).getTime()
+      : -Infinity
+  );
+  const endMs = Math.min(
+    weekRange ? weekRange.end.getTime() : Infinity,
+    toParsed
+      ? new Date(toParsed.getFullYear(), toParsed.getMonth(), toParsed.getDate(), 23, 59, 59, 999).getTime()
+      : Infinity
+  );
+
+  return MONTHS_SHORT.map((_, monthIdx) => {
+    const mStart = new Date(2027, monthIdx, 1, 0, 0, 0, 0).getTime();
+    const mEnd = new Date(2027, monthIdx + 1, 0, 23, 59, 59, 999).getTime();
+    return mEnd >= startMs && mStart <= endMs;
+  });
+}
+
 export function getGcnPrimaryCategory(record: GcnRecord): Exclude<GcnStatusFilter, 'all'> {
   if (isOutdatedUpdate(record.updateStatus)) {
     return 'outdated6mUpdate';
@@ -127,6 +249,7 @@ export interface CategoryProgressItem {
 }
 
 export interface ComputedQmsData {
+  isTimeFiltered: boolean;
   picList: string[];
   filteredPlanItems: AnnualPlanItem[];
   monthlyPlanVsActual: MonthlyTotal[];
@@ -163,23 +286,68 @@ export interface ComputedQmsData {
     before: number;
     after: number;
   }>;
-  breederVsFinisherSeries: Array<{
-    metric: string;
-    breederScore: number;
-    finisherScore: number;
-    breederDays: number;
-    finisherDays: number;
-  }>;
+  breederGroupMetrics: FarmGroupComparisonMetrics;
+  finisherGroupMetrics: FarmGroupComparisonMetrics;
   filteredGcnRecords: GcnRecord[];
   gcnSummary: GcnSummary;
   gcnValidCompliancePct: number;
+}
+
+function avgPositiveFarmField(
+  farms: FarmAuditRecord[],
+  getter: (f: FarmAuditRecord) => number
+): number {
+  const valid = farms.map(getter).filter((v) => typeof v === 'number' && v > 0);
+  if (valid.length === 0) return 0;
+  return Number((valid.reduce((sum, v) => sum + v, 0) / valid.length).toFixed(1));
+}
+
+function computeGroupComparisonMetrics(
+  group: FarmGroupData,
+  timeFilteredFarms: FarmAuditRecord[],
+  isTimeFiltered: boolean
+): FarmGroupComparisonMetrics {
+  if (!isTimeFiltered) {
+    const k = group.kpi;
+    return {
+      ncCR: k.ncCR || 0,
+      ncMA: k.ncMA || 0,
+      ncMi: k.ncMi || 0,
+      replyCR: k.avgReplyCR ?? avgPositiveFarmField(group.farms, (f) => f.replyDaysCR),
+      replyMA: k.avgReplyMA ?? avgPositiveFarmField(group.farms, (f) => f.replyDaysMA),
+      replyMi: k.avgReplyMi ?? avgPositiveFarmField(group.farms, (f) => f.replyDaysMi),
+      avgScoreBefore:
+        k.avgScoreBefore > 0
+          ? Number(k.avgScoreBefore.toFixed(1))
+          : avgPositiveFarmField(group.farms, (f) => f.scoreBefore),
+      avgScoreAfter:
+        k.avgScoreAfter > 0
+          ? Number(k.avgScoreAfter.toFixed(1))
+          : avgPositiveFarmField(group.farms, (f) => f.scoreAfter),
+      auditedFarms: k.auditedFarms ?? group.farms.length,
+    };
+  }
+
+  return {
+    ncCR: timeFilteredFarms.reduce((s, f) => s + (f.nc?.CR || 0), 0),
+    ncMA: timeFilteredFarms.reduce((s, f) => s + (f.nc?.MA || 0), 0),
+    ncMi: timeFilteredFarms.reduce((s, f) => s + (f.nc?.Mi || 0), 0),
+    replyCR: avgPositiveFarmField(timeFilteredFarms, (f) => f.replyDaysCR),
+    replyMA: avgPositiveFarmField(timeFilteredFarms, (f) => f.replyDaysMA),
+    replyMi: avgPositiveFarmField(timeFilteredFarms, (f) => f.replyDaysMi),
+    avgScoreBefore: avgPositiveFarmField(timeFilteredFarms, (f) => f.scoreBefore),
+    avgScoreAfter: avgPositiveFarmField(timeFilteredFarms, (f) => f.scoreAfter),
+    auditedFarms: timeFilteredFarms.length,
+  };
 }
 
 export function computeFilteredQmsData(
   raw: QmsApiPayload,
   filters: GlobalFilters
 ): ComputedQmsData {
-  const isUnfiltered = filters.farmGroup === 'all';
+  const isAllFarmsTab = filters.farmGroup === 'all';
+  const isTimeFiltered = hasActiveTimeFilter(filters);
+  const monthMask = getActiveMonthMask(filters);
 
   // Unique PICs
   const picSet = new Set<string>();
@@ -210,7 +378,7 @@ export function computeFilteredQmsData(
   });
 
   // Compute GCN summary
-  const gcnSummary: GcnSummary = isUnfiltered
+  const gcnSummary: GcnSummary = isAllFarmsTab
     ? { ...raw.gcnCertificates.summary }
     : {
         totalFarms: filteredGcnRecords.length,
@@ -271,7 +439,10 @@ export function computeFilteredQmsData(
   });
 
   const monthlyPlanVsActual: MonthlyTotal[] = MONTHS_SHORT.map((month, idx) => {
-    if (isUnfiltered && raw.annualPlan.monthlyTotals[idx]) {
+    if (monthMask && !monthMask[idx]) {
+      return { month, plan: 0, actual: 0 };
+    }
+    if (isAllFarmsTab && !monthMask && raw.annualPlan.monthlyTotals[idx]) {
       return raw.annualPlan.monthlyTotals[idx];
     }
     const planSum = filteredPlanItems.reduce((acc, it) => acc + (it.planMonths[idx] || 0), 0);
@@ -322,8 +493,14 @@ export function computeFilteredQmsData(
 
   const categoryProgress: CategoryProgressItem[] = categoryRules.map((rule) => {
     const matched = filteredPlanItems.filter((i) => rule.match(i.taskName));
-    const plan = matched.reduce((s, i) => s + i.totalPlan, 0);
-    const actual = matched.reduce((s, i) => s + i.totalActual, 0);
+    const plan = matched.reduce((s, i) => {
+      if (!monthMask) return s + i.totalPlan;
+      return s + i.planMonths.reduce((ms, v, idx) => (monthMask[idx] ? ms + (v || 0) : ms), 0);
+    }, 0);
+    const actual = matched.reduce((s, i) => {
+      if (!monthMask) return s + i.totalActual;
+      return s + i.actualMonths.reduce((ms, v, idx) => (monthMask[idx] ? ms + (v || 0) : ms), 0);
+    }, 0);
     const pct = plan > 0 ? Math.round((actual / plan) * 100) : 0;
     return {
       key: rule.key,
@@ -342,9 +519,9 @@ export function computeFilteredQmsData(
 
   const picWorkloadMonths = MONTHS_SHORT.map((month, idx) => ({
     month,
-    nhung: nhungPic?.monthlyPlan[idx] || 0,
-    quyen: quyenPic?.monthlyPlan[idx] || 0,
-    ladarat: ladaratPic?.monthlyPlan[idx] || 0,
+    nhung: monthMask && !monthMask[idx] ? 0 : nhungPic?.monthlyPlan[idx] || 0,
+    quyen: monthMask && !monthMask[idx] ? 0 : quyenPic?.monthlyPlan[idx] || 0,
+    ladarat: monthMask && !monthMask[idx] ? 0 : ladaratPic?.monthlyPlan[idx] || 0,
   }));
 
   const picTotals = [
@@ -368,75 +545,149 @@ export function computeFilteredQmsData(
     },
   ];
 
-  // Filter IQA farms (100% of all regions & PICs included)
+  // Attach region and filter IQA farms by Time Filter first (for both Comparison & Tab view)
   const attachFarmRegion = (farms: FarmAuditRecord[]): FarmAuditRecord[] =>
     farms.map((f) => ({ ...f, region: f.region || inferRegion(f.farmName) }));
 
+  const timeFilteredBreederFarms = attachFarmRegion(raw.breederFarms.farms).filter((f) =>
+    farmMatchesTimeFilter(f, filters)
+  );
+  const timeFilteredFinisherFarms = attachFarmRegion(raw.finisherFarms.farms).filter((f) =>
+    farmMatchesTimeFilter(f, filters)
+  );
+
   const filteredBreederFarms =
-    filters.farmGroup === 'finisher' ? [] : attachFarmRegion(raw.breederFarms.farms);
+    filters.farmGroup === 'finisher' ? [] : timeFilteredBreederFarms;
   const filteredFinisherFarms =
-    filters.farmGroup === 'breeder' ? [] : attachFarmRegion(raw.finisherFarms.farms);
+    filters.farmGroup === 'breeder' ? [] : timeFilteredFinisherFarms;
   const filteredAllFarms = [...filteredBreederFarms, ...filteredFinisherFarms];
 
-  const totalTargetFarms = isUnfiltered
+  const totalTargetFarms = isAllFarmsTab
     ? raw.iqaSummary.totalFarms
     : filters.farmGroup === 'breeder'
     ? raw.breederFarms.kpi.totalFarms
     : raw.finisherFarms.kpi.totalFarms;
 
-  const auditedFarmsCount = isUnfiltered
-    ? raw.iqaSummary.auditedFarms
+  const auditedFarmsCount = !isTimeFiltered
+    ? isAllFarmsTab
+      ? raw.iqaSummary.auditedFarms
+      : filters.farmGroup === 'breeder'
+      ? raw.breederFarms.kpi.auditedFarms
+      : raw.finisherFarms.kpi.auditedFarms
     : filteredAllFarms.length;
 
   const remainingFarmsCount = Math.max(0, totalTargetFarms - auditedFarmsCount);
 
-  const respondedFarmsCount = isUnfiltered
-    ? raw.iqaSummary.respondedFarms
+  const respondedFarmsCount = !isTimeFiltered
+    ? isAllFarmsTab
+      ? raw.iqaSummary.respondedFarms
+      : filters.farmGroup === 'breeder'
+      ? raw.breederFarms.kpi.respondedFarms
+      : raw.finisherFarms.kpi.respondedFarms
     : filteredAllFarms.filter(
         (f) => f.replyDaysCR > 0 || f.replyDaysMA > 0 || f.replyDaysMi > 0 || f.reportSentDate
       ).length;
 
-  const unrespondedFarmsCount = isUnfiltered
-    ? raw.iqaSummary.unrespondedFarms
+  const unrespondedFarmsCount = !isTimeFiltered
+    ? isAllFarmsTab
+      ? raw.iqaSummary.unrespondedFarms
+      : filters.farmGroup === 'breeder'
+      ? raw.breederFarms.kpi.unrespondedFarms
+      : raw.finisherFarms.kpi.unrespondedFarms
     : Math.max(0, auditedFarmsCount - respondedFarmsCount);
 
-  const ncBreakdown = isUnfiltered
-    ? raw.iqaSummary.ncBreakdown
-    : {
-        CR: filteredAllFarms.reduce((s, f) => s + (f.nc?.CR || 0), 0),
-        MA: filteredAllFarms.reduce((s, f) => s + (f.nc?.MA || 0), 0),
-        Mi: filteredAllFarms.reduce((s, f) => s + (f.nc?.Mi || 0), 0),
-        total: filteredAllFarms.reduce((s, f) => s + (f.nc?.total || 0), 0),
+  // Requirement 1: Strict source isolation for NC Breakdown
+  // - All 45 farms (unfiltered by week/date): strictly from raw.iqaSummary.ncBreakdown (sheet "IQA รวม"), NEVER summing breeder+finisher
+  // - Breeder 23 farms (unfiltered by week/date): strictly from raw.breederFarms.kpi
+  // - Finisher 22 farms (unfiltered by week/date): strictly from raw.finisherFarms.kpi
+  // - Time-filtered: dynamically calculated from filteredAllFarms
+  let ncBreakdown: { CR: number; MA: number; Mi: number; total: number };
+  if (!isTimeFiltered) {
+    if (isAllFarmsTab) {
+      const cr = raw.iqaSummary.ncBreakdown.CR || 0;
+      const ma = raw.iqaSummary.ncBreakdown.MA || 0;
+      const mi = raw.iqaSummary.ncBreakdown.Mi || 0;
+      ncBreakdown = {
+        CR: cr,
+        MA: ma,
+        Mi: mi,
+        total: raw.iqaSummary.ncBreakdown.total ?? cr + ma + mi,
       };
-
-  const avgDaysCalc = (key: 'replyDaysCR' | 'replyDaysMA' | 'replyDaysMi') => {
-    const valid = filteredAllFarms.filter((f) => f[key] > 0);
-    if (valid.length === 0) return 0;
-    return Number((valid.reduce((s, f) => s + f[key], 0) / valid.length).toFixed(1));
-  };
-
-  const avgReplyDays = isUnfiltered
-    ? raw.iqaSummary.avgReplyDays
-    : {
-        CR: avgDaysCalc('replyDaysCR'),
-        MA: avgDaysCalc('replyDaysMA'),
-        Mi: avgDaysCalc('replyDaysMi'),
+    } else if (filters.farmGroup === 'breeder') {
+      const k = raw.breederFarms.kpi;
+      ncBreakdown = {
+        CR: k.ncCR || 0,
+        MA: k.ncMA || 0,
+        Mi: k.ncMi || 0,
+        total: (k.ncCR || 0) + (k.ncMA || 0) + (k.ncMi || 0),
       };
+    } else {
+      const k = raw.finisherFarms.kpi;
+      ncBreakdown = {
+        CR: k.ncCR || 0,
+        MA: k.ncMA || 0,
+        Mi: k.ncMi || 0,
+        total: (k.ncCR || 0) + (k.ncMA || 0) + (k.ncMi || 0),
+      };
+    }
+  } else {
+    const cr = filteredAllFarms.reduce((s, f) => s + (f.nc?.CR || 0), 0);
+    const ma = filteredAllFarms.reduce((s, f) => s + (f.nc?.MA || 0), 0);
+    const mi = filteredAllFarms.reduce((s, f) => s + (f.nc?.Mi || 0), 0);
+    const totalSum = filteredAllFarms.reduce(
+      (s, f) => s + (f.nc?.total ?? (f.nc?.CR || 0) + (f.nc?.MA || 0) + (f.nc?.Mi || 0)),
+      0
+    );
+    ncBreakdown = {
+      CR: cr,
+      MA: ma,
+      Mi: mi,
+      total: totalSum,
+    };
+  }
+
+  const avgDaysCalc = (key: 'replyDaysCR' | 'replyDaysMA' | 'replyDaysMi') =>
+    avgPositiveFarmField(filteredAllFarms, (f) => f[key]);
+
+  const avgReplyDays =
+    !isTimeFiltered && isAllFarmsTab
+      ? raw.iqaSummary.avgReplyDays
+      : {
+          CR: avgDaysCalc('replyDaysCR'),
+          MA: avgDaysCalc('replyDaysMA'),
+          Mi: avgDaysCalc('replyDaysMi'),
+        };
 
   const normalizeGrade = (g: string | null | undefined) => (g || '').trim().toUpperCase();
   const rawAllFarms = [...raw.breederFarms.farms, ...raw.finisherFarms.farms];
 
-  const gradeCounts: GradeCounts = isUnfiltered
-    ? {
-        A: raw.breederFarms.gradeCounts.A + raw.finisherFarms.gradeCounts.A,
-        B: raw.breederFarms.gradeCounts.B + raw.finisherFarms.gradeCounts.B,
-        C: raw.breederFarms.gradeCounts.C + raw.finisherFarms.gradeCounts.C,
-        D: Math.max(
-          (raw.breederFarms.gradeCounts.D || 0) + (raw.finisherFarms.gradeCounts.D || 0),
-          rawAllFarms.filter((f) => normalizeGrade(f.grade) === 'D').length
-        ),
-        F: raw.breederFarms.gradeCounts.F + raw.finisherFarms.gradeCounts.F,
-      }
+  const gradeCounts: GradeCounts = !isTimeFiltered
+    ? isAllFarmsTab
+      ? {
+          A: raw.breederFarms.gradeCounts.A + raw.finisherFarms.gradeCounts.A,
+          B: raw.breederFarms.gradeCounts.B + raw.finisherFarms.gradeCounts.B,
+          C: raw.breederFarms.gradeCounts.C + raw.finisherFarms.gradeCounts.C,
+          D: Math.max(
+            (raw.breederFarms.gradeCounts.D || 0) + (raw.finisherFarms.gradeCounts.D || 0),
+            rawAllFarms.filter((f) => normalizeGrade(f.grade) === 'D').length
+          ),
+          F: raw.breederFarms.gradeCounts.F + raw.finisherFarms.gradeCounts.F,
+        }
+      : filters.farmGroup === 'breeder'
+      ? {
+          A: raw.breederFarms.gradeCounts.A || 0,
+          B: raw.breederFarms.gradeCounts.B || 0,
+          C: raw.breederFarms.gradeCounts.C || 0,
+          D: raw.breederFarms.gradeCounts.D || 0,
+          F: raw.breederFarms.gradeCounts.F || 0,
+        }
+      : {
+          A: raw.finisherFarms.gradeCounts.A || 0,
+          B: raw.finisherFarms.gradeCounts.B || 0,
+          C: raw.finisherFarms.gradeCounts.C || 0,
+          D: raw.finisherFarms.gradeCounts.D || 0,
+          F: raw.finisherFarms.gradeCounts.F || 0,
+        }
     : {
         A: filteredAllFarms.filter((f) => normalizeGrade(f.grade) === 'A').length,
         B: filteredAllFarms.filter((f) => normalizeGrade(f.grade) === 'B').length,
@@ -446,23 +697,23 @@ export function computeFilteredQmsData(
       };
 
   const onTimeReplyRate =
-    auditedFarmsCount > 0 ? Math.round((respondedFarmsCount / auditedFarmsCount) * 100) : 100;
+    auditedFarmsCount > 0 ? Math.round((respondedFarmsCount / auditedFarmsCount) * 100) : 0;
 
   // 10 Clauses NC aggregation
-  const clauses: ClauseItem[] = isUnfiltered
-    ? raw.iqaSummary.clauses
-    : CLAUSE_TITLES.map((title, idx) => ({
-        clauseNumber: idx + 1,
-        title,
-        ncCount: filteredAllFarms.reduce((sum, f) => sum + (f.clauses?.[idx] || 0), 0),
-      }));
+  const clauses: ClauseItem[] =
+    isAllFarmsTab && !isTimeFiltered
+      ? raw.iqaSummary.clauses
+      : CLAUSE_TITLES.map((title, idx) => ({
+          clauseNumber: idx + 1,
+          title,
+          ncCount: filteredAllFarms.reduce((sum, f) => sum + (f.clauses?.[idx] || 0), 0),
+        }));
 
   // Before vs After IQA score wave series
   const beforeAfterSeries =
     filteredAllFarms.length > 0
       ? [
-          { label: 'W1', before: 84, after: 91 },
-          { label: 'W2', before: 88, after: 94 },
+          ...(!isTimeFiltered ? [{ label: 'W1', before: 84, after: 91 }] : []),
           ...filteredAllFarms.map((f, i) => ({
             label: f.farmName.split(' ').slice(0, 2).join(' ') || `Trại ${i + 1}`,
             before: f.scoreBefore || 90,
@@ -471,69 +722,23 @@ export function computeFilteredQmsData(
           { label: 'Mục tiêu', before: 90, after: 98 },
         ]
       : [
-          { label: 'W1', before: 0, after: 0 },
-          { label: 'W2', before: 0, after: 0 },
+          { label: '—', before: 0, after: 0 },
         ];
 
-  // Breeder vs Finisher Glowing Dual Line series (CR / MA / Mi / Điểm TB)
-  const avgFarmField = (list: FarmAuditRecord[], getter: (f: FarmAuditRecord) => number) => {
-    if (list.length === 0) return 0;
-    return Number((list.reduce((s, f) => s + getter(f), 0) / list.length).toFixed(1));
-  };
-
-  const breederAvgBefore =
-    filteredBreederFarms.length > 0
-      ? avgFarmField(filteredBreederFarms, (f) => f.scoreBefore)
-      : filters.farmGroup === 'finisher'
-      ? 0
-      : raw.breederFarms.kpi.avgScoreBefore;
-
-  const finisherAvgBefore =
-    filteredFinisherFarms.length > 0
-      ? avgFarmField(filteredFinisherFarms, (f) => f.scoreBefore)
-      : filters.farmGroup === 'breeder'
-      ? 0
-      : raw.finisherFarms.kpi.avgScoreBefore;
-
-  const breederVsFinisherSeries = [
-    {
-      metric: 'Điểm TB',
-      breederScore: breederAvgBefore,
-      finisherScore: finisherAvgBefore,
-      breederDays: avgFarmField(filteredBreederFarms, (f) => f.replyDaysCR),
-      finisherDays: avgFarmField(filteredFinisherFarms, (f) => f.replyDaysCR),
-    },
-    {
-      metric: 'CR (Ngày)',
-      breederScore: Math.round((avgFarmField(filteredBreederFarms, (f) => f.replyDaysCR) || 1) * 18),
-      finisherScore: Math.round((avgFarmField(filteredFinisherFarms, (f) => f.replyDaysCR) || 1) * 14),
-      breederDays: avgFarmField(filteredBreederFarms, (f) => f.replyDaysCR),
-      finisherDays: avgFarmField(filteredFinisherFarms, (f) => f.replyDaysCR),
-    },
-    {
-      metric: 'MA (Ngày)',
-      breederScore: Math.round((avgFarmField(filteredBreederFarms, (f) => f.replyDaysMA) || 2) * 24),
-      finisherScore: Math.round((avgFarmField(filteredFinisherFarms, (f) => f.replyDaysMA) || 2) * 20),
-      breederDays: avgFarmField(filteredBreederFarms, (f) => f.replyDaysMA),
-      finisherDays: avgFarmField(filteredFinisherFarms, (f) => f.replyDaysMA),
-    },
-    {
-      metric: 'Mi (Ngày)',
-      breederScore: Math.round((avgFarmField(filteredBreederFarms, (f) => f.replyDaysMi) || 5.5) * 12),
-      finisherScore: Math.round((avgFarmField(filteredFinisherFarms, (f) => f.replyDaysMi) || 6) * 11),
-      breederDays: avgFarmField(filteredBreederFarms, (f) => f.replyDaysMi),
-      finisherDays: avgFarmField(filteredFinisherFarms, (f) => f.replyDaysMi),
-    },
-    {
-      metric: 'Đạt chuẩn',
-      breederScore: filteredBreederFarms.length > 0 ? 95 : 0,
-      finisherScore: filteredFinisherFarms.length > 0 ? 92 : 0,
-      breederDays: 0,
-      finisherDays: 0,
-    },
-  ];
+  // Requirement 4: Side-by-side Breeder (Sheet 3) vs Finisher (Sheet 4) bar chart metrics
+  const breederGroupMetrics = computeGroupComparisonMetrics(
+    raw.breederFarms,
+    timeFilteredBreederFarms,
+    isTimeFiltered
+  );
+  const finisherGroupMetrics = computeGroupComparisonMetrics(
+    raw.finisherFarms,
+    timeFilteredFinisherFarms,
+    isTimeFiltered
+  );
 
   return {
+    isTimeFiltered,
     picList,
     filteredPlanItems,
     monthlyPlanVsActual,
@@ -556,7 +761,8 @@ export function computeFilteredQmsData(
     onTimeReplyRate,
     clauses,
     beforeAfterSeries,
-    breederVsFinisherSeries,
+    breederGroupMetrics,
+    finisherGroupMetrics,
     filteredGcnRecords,
     gcnSummary,
     gcnValidCompliancePct,

@@ -7,8 +7,6 @@ import {
   CartesianGrid,
   Cell,
   LabelList,
-  Line,
-  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -25,8 +23,18 @@ import {
   Clock,
   ShieldCheck,
 } from 'lucide-react';
-import { ComputedQmsData } from '../utils/qmsFilters';
-import { GcnStatusFilter, GlobalFilters, NavTab } from '../types/qms';
+import {
+  ComputedQmsData,
+  formatShortDayMonth,
+  getWeek2027DateRange,
+} from '../utils/qmsFilters';
+import {
+  FarmGroupComparisonMetrics,
+  FarmGroupFilter,
+  GcnStatusFilter,
+  GlobalFilters,
+  NavTab,
+} from '../types/qms';
 import {
   CATEGORY_LABELS_I18N,
   CLAUSE_TITLES_I18N,
@@ -34,7 +42,7 @@ import {
   TRANSLATIONS,
 } from '../i18n/translations';
 
-type WidgetId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'w6' | 'w7' | 'w8' | 'w9' | 'w10';
+type WidgetId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'w6' | 'w9' | 'w10';
 
 const ROW1_WEIGHTS: Record<'default' | 'w1' | 'w2' | 'w3', [number, number, number]> = {
   default: [1, 1, 1],
@@ -44,19 +52,17 @@ const ROW1_WEIGHTS: Record<'default' | 'w1' | 'w2' | 'w3', [number, number, numb
 };
 
 const ROW2_WEIGHTS: Record<'default' | 'w4' | 'w5' | 'w6', [number, number, number]> = {
-  default: [1, 1, 1],
-  w4: [1.45, 0.78, 0.78],
-  w5: [0.78, 1.45, 0.78],
-  w6: [0.78, 0.78, 1.45],
+  default: [1.24, 0.94, 0.92],
+  w4: [1.66, 0.7, 0.7],
+  w5: [0.9, 1.44, 0.76],
+  w6: [0.9, 0.76, 1.44],
 };
 
-// Gentle ~1.45x expand / ~0.78x sibling contract proportions tailored for 4-card Row 3
-const ROW3_WEIGHTS: Record<'default' | 'w7' | 'w8' | 'w9' | 'w10', [number, number, number, number]> = {
-  default: [1.22, 0.82, 0.82, 1.18],
-  w7: [1.76, 0.64, 0.64, 0.92],
-  w8: [0.95, 1.24, 0.64, 0.92],
-  w9: [0.95, 0.64, 1.24, 0.92],
-  w10: [0.95, 0.64, 0.64, 1.72],
+// Balanced 2-card Row 3 (Widget 9 & Widget 10)
+const ROW3_WEIGHTS: Record<'default' | 'w9' | 'w10', [number, number]> = {
+  default: [1, 1],
+  w9: [1.3, 0.8],
+  w10: [0.8, 1.3],
 };
 
 interface OverviewDashboardProps {
@@ -65,7 +71,7 @@ interface OverviewDashboardProps {
   filters: GlobalFilters;
   onUpdateFilter: (patch: Partial<GlobalFilters>) => void;
   onNavigateTab: (tab: NavTab, gcnStatus?: GcnStatusFilter, iqaGrade?: string) => void;
-  weeklyOptions: string[];
+  weeklyOptions?: string[];
 }
 
 interface GradeBarItem {
@@ -99,12 +105,10 @@ interface ClauseChartItem {
   ncCount: number;
 }
 
-interface BreederSeriesPoint {
-  metric: string;
-  breederScore: number;
-  finisherScore: number;
-  breederDays?: number;
-  finisherDays?: number;
+interface GroupBarPoint {
+  category: 'CR' | 'MA' | 'Mi';
+  ncCount: number;
+  replyDays: number;
 }
 
 const GRADE_STYLE_CONFIG: Array<{
@@ -569,13 +573,14 @@ const Widget2IqaBeforeAfter = memo<Widget2Props>(
 interface Widget3Props {
   isExpanded: boolean;
   t: (typeof TRANSLATIONS)[Language]['overview'];
-  weekly: string;
-  weeklyOptions: string[];
+  allWeeksLabel: string;
+  weekPrefix: string;
+  weekFilter: 'all' | number;
   calendarHighlights: CalendarHighlightItem[];
   highlightDaySet: Map<number, 'car' | 'gcn'>;
   expiredCount: number;
   outdated6mUpdate: number;
-  onChangeWeekly: (val: string) => void;
+  onChangeWeekFilter: (val: 'all' | number) => void;
 }
 
 const CALENDAR_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
@@ -584,14 +589,28 @@ const Widget3QuickCalendar = memo<Widget3Props>(
   ({
     isExpanded,
     t,
-    weekly,
-    weeklyOptions,
+    allWeeksLabel,
+    weekPrefix,
+    weekFilter,
     calendarHighlights,
     highlightDaySet,
     expiredCount,
     outdated6mUpdate,
-    onChangeWeekly,
+    onChangeWeekFilter,
   }) => {
+    const weekOpts = useMemo(
+      () =>
+        Array.from({ length: 52 }, (_, idx) => {
+          const w = idx + 1;
+          const { start, end } = getWeek2027DateRange(w);
+          return {
+            value: w,
+            label: `${weekPrefix} ${w} (${formatShortDayMonth(start)}–${formatShortDayMonth(end)})`,
+          };
+        }),
+      [weekPrefix]
+    );
+
     return (
       <section
         className={`w-full glass-card rounded-3xl p-5 flex flex-col justify-between gap-3 ${
@@ -600,14 +619,18 @@ const Widget3QuickCalendar = memo<Widget3Props>(
       >
         <div className="flex items-center min-w-0">
           <select
-            value={weekly}
-            onChange={(e) => onChangeWeekly(e.target.value)}
-            aria-label="Weekly selector"
-            className="w-full h-9 px-3 rounded-xl bg-white/80 border border-slate-200/80 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            value={weekFilter === 'all' ? 'all' : String(weekFilter)}
+            onChange={(e) => {
+              const v = e.target.value;
+              onChangeWeekFilter(v === 'all' ? 'all' : Number(v));
+            }}
+            aria-label={allWeeksLabel}
+            className="w-full h-9 px-3 rounded-xl bg-white/80 border border-slate-200/80 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
           >
-            {weeklyOptions.map((w) => (
-              <option key={w} value={w}>
-                {w}
+            <option value="all">{allWeeksLabel}</option>
+            {weekOpts.map((w) => (
+              <option key={w.value} value={String(w.value)}>
+                {w.label}
               </option>
             ))}
           </select>
@@ -682,13 +705,190 @@ const Widget3QuickCalendar = memo<Widget3Props>(
   }
 );
 
+interface GroupBarPanelProps {
+  title: string;
+  metrics: FarmGroupComparisonMetrics;
+  isHighlighted: boolean;
+  isDimmed: boolean;
+  isChartAnimActive: boolean;
+  t: (typeof TRANSLATIONS)[Language]['overview'];
+  farmsUnit: string;
+  ncGradId: string;
+  dayGradId: string;
+}
+
+const GroupBarPanel: React.FC<GroupBarPanelProps> = ({
+  title,
+  metrics,
+  isHighlighted,
+  isDimmed,
+  isChartAnimActive,
+  t,
+  farmsUnit,
+  ncGradId,
+  dayGradId,
+}) => {
+  const barData = useMemo<GroupBarPoint[]>(
+    () => [
+      { category: 'CR', ncCount: metrics.ncCR, replyDays: metrics.replyCR },
+      { category: 'MA', ncCount: metrics.ncMA, replyDays: metrics.replyMA },
+      { category: 'Mi', ncCount: metrics.ncMi, replyDays: metrics.replyMi },
+    ],
+    [metrics]
+  );
+
+  return (
+    <div
+      className={`rounded-2xl bg-white/10 border p-3 flex flex-col justify-between transition-all duration-300 min-w-0 ${
+        isHighlighted
+          ? 'border-cyan-300/85 ring-1 ring-cyan-300/60 bg-white/15'
+          : isDimmed
+          ? 'border-white/15 opacity-70'
+          : 'border-white/20'
+      }`}
+    >
+      {/* Panel Title & Avg Score Badge */}
+      <div className="flex items-start justify-between gap-2 mb-1.5">
+        <div className="min-w-0">
+          <div className="text-xs font-bold text-white truncate">{title}</div>
+          <div className="text-[10px] text-blue-100/80 font-mono-num">
+            {metrics.auditedFarms} {farmsUnit}
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white/95 text-slate-900 px-2 py-1 shadow-sm shrink-0 text-right">
+          <div className="text-[9px] font-semibold text-slate-500 leading-none">
+            {t.w4AvgScoreLabel}
+          </div>
+          <div className="font-mono-num text-xs font-extrabold text-blue-700 leading-tight mt-0.5">
+            {metrics.avgScoreBefore}
+            {metrics.avgScoreAfter > 0 ? (
+              <span className="text-emerald-600"> → {metrics.avgScoreAfter}</span>
+            ) : null}{' '}
+            <span className="text-[9px] font-semibold text-slate-500">{t.w4ScoreUnit}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Grouped Bar Chart (CR / MA / Mi: NC Count vs Avg Reply Days) */}
+      <div className="w-full h-[182px]">
+        <ResponsiveContainer width="100%" height="100%" debounce={250}>
+          <BarChart
+            data={barData}
+            margin={{ top: 22, right: 6, left: 6, bottom: 2 }}
+            barGap={5}
+            barCategoryGap="24%"
+          >
+            <defs>
+              <linearGradient id={ncGradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#67E8F9" />
+                <stop offset="100%" stopColor="#0EA5E9" />
+              </linearGradient>
+              <linearGradient id={dayGradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FDE68A" />
+                <stop offset="100%" stopColor="#F59E0B" />
+              </linearGradient>
+            </defs>
+
+            <CartesianGrid
+              strokeDasharray="3 3"
+              vertical={false}
+              stroke="rgba(255,255,255,0.14)"
+            />
+            <XAxis
+              dataKey="category"
+              tick={{ fontSize: 11, fill: '#F8FAFC', fontWeight: 700 }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              yAxisId="nc"
+              hide
+              domain={[0, (dataMax: number) => Math.max(20, Math.ceil(dataMax * 1.25))]}
+            />
+            <YAxis
+              yAxisId="days"
+              orientation="right"
+              hide
+              domain={[0, (dataMax: number) => Math.max(8, Math.ceil(dataMax * 1.32))]}
+            />
+            <Tooltip
+              cursor={{ fill: 'rgba(255,255,255,0.08)', radius: 8 }}
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const pt = payload[0]?.payload as GroupBarPoint | undefined;
+                if (!pt) return null;
+                return (
+                  <div className="rounded-xl bg-slate-900/95 border border-white/20 px-3 py-2 text-xs text-white shadow-xl">
+                    <div className="font-bold text-cyan-200 mb-1">
+                      {title} · {pt.category}
+                    </div>
+                    <div className="flex items-center justify-between gap-3 font-mono-num">
+                      <span className="text-sky-300">{t.w4NcCountSeries}:</span>
+                      <strong>
+                        {pt.ncCount} {t.w5NcUnit}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 font-mono-num mt-0.5">
+                      <span className="text-amber-300">{t.w4ReplyDaysSeries}:</span>
+                      <strong>
+                        {pt.replyDays}
+                        {t.dayShort}
+                      </strong>
+                    </div>
+                  </div>
+                );
+              }}
+            />
+            <Bar
+              yAxisId="nc"
+              dataKey="ncCount"
+              name={t.w4NcCountSeries}
+              fill={`url(#${ncGradId})`}
+              maxBarSize={22}
+              radius={[6, 6, 2, 2]}
+              isAnimationActive={isChartAnimActive}
+            >
+              <LabelList
+                dataKey="ncCount"
+                position="top"
+                fill="#E0F2FE"
+                fontSize={10.5}
+                fontWeight={800}
+              />
+            </Bar>
+            <Bar
+              yAxisId="days"
+              dataKey="replyDays"
+              name={t.w4ReplyDaysSeries}
+              fill={`url(#${dayGradId})`}
+              maxBarSize={22}
+              radius={[6, 6, 2, 2]}
+              isAnimationActive={isChartAnimActive}
+            >
+              <LabelList
+                dataKey="replyDays"
+                position="top"
+                fill="#FEF3C7"
+                fontSize={10.5}
+                fontWeight={800}
+              />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+};
+
 interface Widget4Props {
   isExpanded: boolean;
   isChartAnimActive: boolean;
   t: (typeof TRANSLATIONS)[Language]['overview'];
-  localizedBreederSeries: BreederSeriesPoint[];
-  peakBreederScore: BreederSeriesPoint | undefined;
-  avgReplyDays: ComputedQmsData['avgReplyDays'];
+  farmsUnit: string;
+  farmGroup: FarmGroupFilter;
+  breederMetrics: FarmGroupComparisonMetrics;
+  finisherMetrics: FarmGroupComparisonMetrics;
 }
 
 const Widget4BreederVsFinisher = memo<Widget4Props>(
@@ -696,9 +896,10 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
     isExpanded,
     isChartAnimActive,
     t,
-    localizedBreederSeries,
-    peakBreederScore,
-    avgReplyDays,
+    farmsUnit,
+    farmGroup,
+    breederMetrics,
+    finisherMetrics,
   }) => {
     return (
       <section
@@ -706,178 +907,49 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
           isExpanded ? 'elastic-card-expanded' : ''
         }`}
       >
-        <div className="flex items-start justify-between gap-3 mb-3 relative z-10">
+        <div className="flex flex-wrap items-start justify-between gap-2 mb-3 relative z-10">
           <div className="min-w-0">
             <h2 className="font-display text-[15px] font-bold text-white">{t.w4Title}</h2>
             <p className="text-xs text-blue-100/85 mt-0.5">{t.w4Sub}</p>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-3 text-[11px] font-medium text-blue-100 shrink-0">
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-blue-50 shrink-0">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-0.5 bg-cyan-300 inline-block shrink-0" />
-              <span>{t.w4BreederShort}</span>
-              <span
-                className="elastic-reveal text-cyan-200/95"
-                style={{
-                  maxWidth: isExpanded ? '120px' : '0px',
-                  opacity: isExpanded ? 1 : 0,
-                }}
-              >
-                ({t.w4BreederFull})
-              </span>
+              <span className="w-2.5 h-2.5 rounded-sm bg-cyan-300 inline-block shrink-0" />
+              <span>{t.w4NcCountSeries}</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-0.5 bg-amber-300 inline-block shrink-0" />
-              <span>{t.w4FinisherShort}</span>
-              <span
-                className="elastic-reveal text-amber-200/95"
-                style={{
-                  maxWidth: isExpanded ? '120px' : '0px',
-                  opacity: isExpanded ? 1 : 0,
-                }}
-              >
-                ({t.w4FinisherFull})
-              </span>
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-300 inline-block shrink-0" />
+              <span>{t.w4ReplyDaysSeries}</span>
             </span>
           </div>
         </div>
 
-        <div className="relative flex-1 h-[225px] min-h-[225px]">
-          <div className="absolute top-1.5 right-3 z-20 rounded-2xl bg-white/95 text-slate-900 px-3 py-1.5 shadow-lg border border-white flex items-center gap-2.5">
-            <div>
-              <div className="text-[10px] font-semibold text-slate-500">{t.w4PeakLabel}</div>
-              <div className="font-mono-num text-sm font-extrabold text-blue-700">
-                {peakBreederScore?.breederScore ?? 0} {t.w4ScoreUnit}
-              </div>
-            </div>
-            <div className="h-6 w-px bg-slate-200" />
-            <div>
-              <div className="text-[10px] font-semibold text-slate-500">{t.w4AvgReplyLabel}</div>
-              <div className="font-mono-num text-xs font-bold text-slate-800">
-                {avgReplyDays.CR}
-                {t.dayShort} / {avgReplyDays.MA}
-                {t.dayShort} / {avgReplyDays.Mi}
-                {t.dayShort}
-              </div>
-            </div>
-          </div>
+        {/* 2 Clear Side-by-Side Bar Chart Regions: Breeder (Sheet 3) & Finisher (Sheet 4) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-w-0">
+          <GroupBarPanel
+            title={t.w4BreederFull}
+            metrics={breederMetrics}
+            isHighlighted={farmGroup === 'breeder'}
+            isDimmed={farmGroup === 'finisher'}
+            isChartAnimActive={isChartAnimActive}
+            t={t}
+            farmsUnit={farmsUnit}
+            ncGradId="breederNcGrad"
+            dayGradId="breederDayGrad"
+          />
 
-          <ResponsiveContainer width="100%" height="100%" debounce={250}>
-            <LineChart
-              data={localizedBreederSeries}
-              margin={{ top: 34, right: 18, left: -18, bottom: 4 }}
-            >
-              <defs>
-                <filter id="glowCyan" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="3.5" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                vertical={false}
-                stroke="rgba(255,255,255,0.14)"
-              />
-              <XAxis
-                dataKey="metric"
-                tick={{ fontSize: 11, fill: 'rgba(239,246,255,0.9)' }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                tick={{ fontSize: 10, fill: 'rgba(239,246,255,0.75)' }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: 'rgba(15, 23, 42, 0.92)',
-                  border: '1px solid rgba(255,255,255,0.2)',
-                  borderRadius: '12px',
-                  color: '#fff',
-                  fontSize: '12px',
-                }}
-              />
-              <Line
-                type="monotone"
-                dataKey="breederScore"
-                name={t.w4BreederFull}
-                stroke="#67E8F9"
-                strokeWidth={3}
-                dot={{ r: 4.5, fill: '#67E8F9', strokeWidth: 2, stroke: '#1D63ED' }}
-                activeDot={{ r: 6 }}
-                filter="url(#glowCyan)"
-                isAnimationActive={isChartAnimActive}
-              >
-                <LabelList
-                  dataKey="breederScore"
-                  position="top"
-                  fill="#A5F3FC"
-                  fontSize={11}
-                  fontWeight={700}
-                  offset={8}
-                  style={{
-                    opacity: isExpanded ? 1 : 0,
-                    transition: 'opacity 0.35s ease',
-                    pointerEvents: 'none',
-                  }}
-                />
-              </Line>
-              <Line
-                type="monotone"
-                dataKey="finisherScore"
-                name={t.w4FinisherFull}
-                stroke="#FCD34D"
-                strokeWidth={2.8}
-                dot={{ r: 4, fill: '#FCD34D', strokeWidth: 2, stroke: '#1D63ED' }}
-                activeDot={{ r: 6 }}
-                isAnimationActive={isChartAnimActive}
-              >
-                <LabelList
-                  dataKey="finisherScore"
-                  position="bottom"
-                  fill="#FDE68A"
-                  fontSize={10.5}
-                  fontWeight={700}
-                  offset={8}
-                  style={{
-                    opacity: isExpanded ? 1 : 0,
-                    transition: 'opacity 0.35s ease',
-                    pointerEvents: 'none',
-                  }}
-                />
-              </Line>
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div
-          className="mt-2 pt-2 border-t border-white/15 grid grid-cols-2 gap-2 text-[11px] font-mono-num"
-          style={{
-            opacity: isExpanded ? 1 : 0.72,
-            transition: 'opacity 0.35s ease',
-          }}
-        >
-          <div className="rounded-xl bg-white/10 px-2.5 py-1 flex items-center justify-between gap-1.5 min-w-0">
-            <span className="text-cyan-200 font-semibold truncate">{t.w4BreederShort}:</span>
-            <span className="font-bold text-white whitespace-nowrap">
-              CR {localizedBreederSeries[1]?.breederDays ?? 0}
-              {t.dayShort} · MA {localizedBreederSeries[2]?.breederDays ?? 0}
-              {t.dayShort} · Mi {localizedBreederSeries[3]?.breederDays ?? 0}
-              {t.dayShort}
-            </span>
-          </div>
-          <div className="rounded-xl bg-white/10 px-2.5 py-1 flex items-center justify-between gap-1.5 min-w-0">
-            <span className="text-amber-200 font-semibold truncate">{t.w4FinisherShort}:</span>
-            <span className="font-bold text-white whitespace-nowrap">
-              CR {localizedBreederSeries[1]?.finisherDays ?? 0}
-              {t.dayShort} · MA {localizedBreederSeries[2]?.finisherDays ?? 0}
-              {t.dayShort} · Mi {localizedBreederSeries[3]?.finisherDays ?? 0}
-              {t.dayShort}
-            </span>
-          </div>
+          <GroupBarPanel
+            title={t.w4FinisherFull}
+            metrics={finisherMetrics}
+            isHighlighted={farmGroup === 'finisher'}
+            isDimmed={farmGroup === 'breeder'}
+            isChartAnimActive={isChartAnimActive}
+            t={t}
+            farmsUnit={farmsUnit}
+            ncGradId="finisherNcGrad"
+            dayGradId="finisherDayGrad"
+          />
         </div>
       </section>
     );
@@ -1363,255 +1435,13 @@ const Widget6GradeAndNc = memo<Widget6Props>(
   }
 );
 
-interface Widget7Props {
-  isExpanded: boolean;
-  isChartAnimActive: boolean;
-  t: (typeof TRANSLATIONS)[Language]['overview'];
-  picTotals: ComputedQmsData['picTotals'];
-  picWorkloadWithTotal: Array<ComputedQmsData['picWorkloadMonths'][number] & { total: number }>;
-}
-
-const Widget7PicWorkload = memo<Widget7Props>(
-  ({ isExpanded, isChartAnimActive, t, picTotals, picWorkloadWithTotal }) => {
-    const picChips = [
-      {
-        colorClass: 'bg-blue-600',
-        short: 'Hồng Nhung',
-        full: picTotals[0]?.pic || 'Nguyễn Thị Hồng Nhung',
-        total: picTotals[0]?.totalPlan ?? 0,
-      },
-      {
-        colorClass: 'bg-cyan-500',
-        short: 'Thúy Quyên',
-        full: picTotals[1]?.pic || 'Lê Thị Thúy Quyên',
-        total: picTotals[1]?.totalPlan ?? 0,
-      },
-      {
-        colorClass: 'bg-indigo-500',
-        short: 'คุณลดารัตน์',
-        full: picTotals[2]?.pic || 'คุณลดารัตน์ รัตน์สันเทียะ',
-        total: picTotals[2]?.totalPlan ?? 0,
-      },
-    ];
-
-    return (
-      <section
-        className={`w-full glass-card rounded-3xl p-5 flex flex-col justify-between ${
-          isExpanded ? 'elastic-card-expanded' : ''
-        }`}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
-          <div className="min-w-0">
-            <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w7Title}</h2>
-            <p className="text-xs text-slate-500 mt-0.5">{t.w7Sub}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600">
-            {picChips.map((chip) => (
-              <span key={chip.short} className="inline-flex items-center gap-1.5">
-                <span className={`w-2.5 h-2.5 rounded-sm ${chip.colorClass} inline-block shrink-0`} />
-                <span>{chip.short}</span>
-                <span
-                  className="elastic-reveal text-slate-700 font-semibold"
-                  style={{
-                    maxWidth: isExpanded ? '200px' : '0px',
-                    opacity: isExpanded ? 1 : 0,
-                  }}
-                >
-                  · {chip.full} ({chip.total})
-                </span>
-              </span>
-            ))}
-          </div>
-        </div>
-
-        <div className="w-full h-[195px]">
-          <ResponsiveContainer width="100%" height="100%" debounce={250}>
-            <AreaChart
-              data={picWorkloadWithTotal}
-              margin={{ top: 20, right: 10, left: -24, bottom: 0 }}
-            >
-              <defs>
-                <linearGradient id="nhungStream" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#2563EB" stopOpacity={0.45} />
-                  <stop offset="95%" stopColor="#2563EB" stopOpacity={0.04} />
-                </linearGradient>
-                <linearGradient id="quyenStream" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#06B6D4" stopOpacity={0.45} />
-                  <stop offset="95%" stopColor="#06B6D4" stopOpacity={0.04} />
-                </linearGradient>
-                <linearGradient id="ladaratStream" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6366F1" stopOpacity={0.45} />
-                  <stop offset="95%" stopColor="#6366F1" stopOpacity={0.04} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                vertical={false}
-                stroke="rgba(148,163,184,0.2)"
-              />
-              <XAxis
-                dataKey="month"
-                tick={{ fontSize: 10, fill: '#64748B' }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: 'rgba(255,255,255,0.96)',
-                  borderRadius: '12px',
-                  border: '1px solid rgba(226,232,240,0.9)',
-                  fontSize: '12px',
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey="nhung"
-                stackId="1"
-                name="Nguyễn Thị Hồng Nhung"
-                stroke="#2563EB"
-                strokeWidth={2}
-                fill="url(#nhungStream)"
-                isAnimationActive={isChartAnimActive}
-              />
-              <Area
-                type="monotone"
-                dataKey="quyen"
-                stackId="1"
-                name="Lê Thị Thúy Quyên"
-                stroke="#06B6D4"
-                strokeWidth={2}
-                fill="url(#quyenStream)"
-                isAnimationActive={isChartAnimActive}
-              />
-              <Area
-                type="monotone"
-                dataKey="ladarat"
-                stackId="1"
-                name="คุณลดารัตน์ รัตน์สันเทียะ"
-                stroke="#6366F1"
-                strokeWidth={2}
-                fill="url(#ladaratStream)"
-                isAnimationActive={isChartAnimActive}
-              >
-                <LabelList
-                  dataKey="total"
-                  position="top"
-                  fill="#1E293B"
-                  fontSize={10.5}
-                  fontWeight={800}
-                  style={{
-                    opacity: isExpanded ? 1 : 0,
-                    transition: 'opacity 0.35s ease',
-                    pointerEvents: 'none',
-                  }}
-                />
-              </Area>
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
-    );
-  }
-);
-
-interface Widget8Props {
-  isExpanded: boolean;
-  t: (typeof TRANSLATIONS)[Language]['overview'];
-  burstRays: number[];
-  totalPlanCount: number;
-  totalActualCount: number;
-  planCompletionPct: number;
-  filteredPlanItemsLength: number;
-}
-
-const Widget8TotalActivities = memo<Widget8Props>(
-  ({
-    isExpanded,
-    t,
-    burstRays,
-    totalPlanCount,
-    totalActualCount,
-    planCompletionPct,
-    filteredPlanItemsLength,
-  }) => {
-    return (
-      <section
-        className={`w-full glass-card rounded-3xl p-5 flex flex-col items-center justify-between text-center ${
-          isExpanded ? 'elastic-card-expanded' : ''
-        }`}
-      >
-        <div className="w-full text-left min-w-0">
-          <h2 className="font-display text-sm font-bold text-slate-900 truncate">{t.w8Title}</h2>
-          <p className="text-[11px] text-slate-500 truncate">{t.w8Sub}</p>
-        </div>
-
-        <div className="relative flex items-center justify-center my-2 w-28 h-28 xl:w-32 xl:h-32 max-w-full aspect-square">
-          <svg viewBox="0 0 140 140" className="w-full h-full">
-            {burstRays.map((deg, idx) => {
-              const rad = (deg * Math.PI) / 180;
-              const inner = 42;
-              const outer = idx % 3 === 0 ? 64 : 55;
-              const x1 = 70 + inner * Math.cos(rad);
-              const y1 = 70 + inner * Math.sin(rad);
-              const x2 = 70 + outer * Math.cos(rad);
-              const y2 = 70 + outer * Math.sin(rad);
-              const active = idx < Math.max(8, Math.round((totalPlanCount / 280) * 36));
-              return (
-                <line
-                  key={deg}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={active ? '#2563EB' : 'rgba(148,163,184,0.35)'}
-                  strokeWidth={idx % 3 === 0 ? 2.6 : 1.8}
-                  strokeLinecap="round"
-                />
-              );
-            })}
-            <circle
-              cx="70"
-              cy="70"
-              r="36"
-              fill="rgba(255,255,255,0.85)"
-              stroke="rgba(37,99,235,0.18)"
-              strokeWidth="2"
-            />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="font-mono-num text-2xl font-extrabold text-slate-900">
-              {totalPlanCount}
-            </span>
-            <span className="text-[10px] font-semibold text-blue-600">{t.w8CenterLabel}</span>
-          </div>
-        </div>
-
-        <div className="w-full space-y-1">
-          <div className="text-[11px] text-slate-600 font-medium">
-            {filteredPlanItemsLength} {t.w8FooterSuffix}
-          </div>
-          <div
-            className="rounded-xl bg-blue-50/85 border border-blue-200/70 px-2.5 py-1 text-[10.5px] font-mono-num text-blue-800 font-semibold truncate"
-            style={{
-              opacity: isExpanded ? 1 : 0,
-              transition: 'opacity 0.35s ease',
-            }}
-          >
-            {t.w1ActualName}: {totalActualCount}/{totalPlanCount} ({planCompletionPct}%)
-          </div>
-        </div>
-      </section>
-    );
-  }
-);
-
 interface Widget9Props {
   isExpanded: boolean;
   t: (typeof TRANSLATIONS)[Language]['overview'];
   gcnValidCompliancePct: number;
   validOver1Yr: number;
   expiring6to12m: number;
+  expiringUnder6m: number;
   expiredCount: number;
   totalFarms: number;
   onNavigateGcnValid: () => void;
@@ -1624,66 +1454,97 @@ const Widget9GcnCompliance = memo<Widget9Props>(
     gcnValidCompliancePct,
     validOver1Yr,
     expiring6to12m,
+    expiringUnder6m,
     expiredCount,
     totalFarms,
     onNavigateGcnValid,
   }) => {
     return (
       <section
-        className={`w-full cobalt-deep-card rounded-3xl p-5 text-white flex flex-col items-center justify-between text-center ${
+        className={`w-full cobalt-deep-card rounded-3xl p-5 text-white flex flex-col justify-between gap-3 ${
           isExpanded ? 'elastic-card-expanded' : ''
         }`}
       >
-        <div className="w-full text-left flex items-start justify-between gap-1 min-w-0">
+        <div className="w-full text-left flex items-start justify-between gap-2 min-w-0">
           <div className="min-w-0">
-            <h2 className="font-display text-sm font-bold text-white truncate">{t.w9Title}</h2>
-            <p className="text-[11px] text-blue-100/85 truncate">{t.w9Sub}</p>
+            <h2 className="font-display text-[15px] font-bold text-white truncate">{t.w9Title}</h2>
+            <p className="text-xs text-blue-100/85 truncate mt-0.5">{t.w9Sub}</p>
           </div>
-          <ShieldCheck className="w-4 h-4 text-cyan-300 shrink-0" />
+          <ShieldCheck className="w-4 h-4 text-cyan-300 shrink-0 mt-0.5" />
         </div>
 
-        <div className="relative rounded-full border-4 border-white/45 bg-blue-950/45 overflow-hidden flex items-center justify-center my-2 w-28 h-28 xl:w-32 xl:h-32 max-w-full aspect-square shadow-[0_14px_30px_rgba(15,23,42,0.4),inset_0_4px_12px_rgba(15,23,42,0.5),inset_0_-4px_10px_rgba(103,232,249,0.28)]">
-          <div
-            className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-cyan-400 via-sky-400/95 to-cyan-200/85 transition-all duration-700"
-            style={{ height: `${Math.max(12, Math.min(96, gcnValidCompliancePct))}%` }}
-          >
-            <svg
-              viewBox="0 0 120 20"
-              preserveAspectRatio="none"
-              className="w-[200%] h-4 -mt-3 opacity-85"
+        <div className="flex flex-col sm:flex-row items-center gap-5 flex-1">
+          <div className="relative rounded-full border-4 border-white/45 bg-blue-950/45 overflow-hidden flex items-center justify-center w-32 h-32 shrink-0 aspect-square shadow-[0_14px_30px_rgba(15,23,42,0.4),inset_0_4px_12px_rgba(15,23,42,0.5),inset_0_-4px_10px_rgba(103,232,249,0.28)]">
+            <div
+              className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-cyan-400 via-sky-400/95 to-cyan-200/85 transition-all duration-700"
+              style={{ height: `${Math.max(12, Math.min(96, gcnValidCompliancePct))}%` }}
             >
-              <path
-                d="M0,10 C20,0 40,20 60,10 C80,0 100,20 120,10 L120,20 L0,20 Z"
-                fill="rgba(165, 243, 252, 0.92)"
-              />
-            </svg>
+              <svg
+                viewBox="0 0 120 20"
+                preserveAspectRatio="none"
+                className="w-[200%] h-4 -mt-3 opacity-85"
+              >
+                <path
+                  d="M0,10 C20,0 40,20 60,10 C80,0 100,20 120,10 L120,20 L0,20 Z"
+                  fill="rgba(165, 243, 252, 0.92)"
+                />
+              </svg>
+            </div>
+            <div className="pointer-events-none absolute top-1.5 left-4 right-4 h-6 rounded-full bg-gradient-to-b from-white/40 to-transparent" />
+            <div className="relative z-10 flex flex-col items-center justify-center drop-shadow">
+              <span className="font-mono-num text-2xl font-extrabold text-white">
+                {gcnValidCompliancePct}%
+              </span>
+              <span className="text-[10px] font-medium text-white/90">{t.w9CenterLabel}</span>
+            </div>
           </div>
-          <div className="pointer-events-none absolute top-1.5 left-4 right-4 h-6 rounded-full bg-gradient-to-b from-white/40 to-transparent" />
-          <div className="relative z-10 flex flex-col items-center justify-center drop-shadow">
-            <span className="font-mono-num text-2xl font-extrabold text-white">
-              {gcnValidCompliancePct}%
-            </span>
-            <span className="text-[10px] font-medium text-white/90">{t.w9CenterLabel}</span>
+
+          <div className="flex-1 w-full grid grid-cols-2 gap-2.5">
+            <div className="rounded-2xl bg-white/12 border border-white/18 px-3 py-2.5 text-left">
+              <div className="text-[10.5px] text-blue-100/85 truncate">
+                {t.w10Legend.validOver1Yr}
+              </div>
+              <div className="font-mono-num text-lg font-extrabold text-white mt-0.5">
+                {validOver1Yr}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/12 border border-white/18 px-3 py-2.5 text-left">
+              <div className="text-[10.5px] text-blue-100/85 truncate">
+                {t.w10Legend.expiring6to12m}
+              </div>
+              <div className="font-mono-num text-lg font-extrabold text-cyan-200 mt-0.5">
+                {expiring6to12m}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/12 border border-white/18 px-3 py-2.5 text-left">
+              <div className="text-[10.5px] text-blue-100/85 truncate">
+                {t.w10Legend.expiringUnder6m}
+              </div>
+              <div className="font-mono-num text-lg font-extrabold text-amber-300 mt-0.5">
+                {expiringUnder6m}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/12 border border-white/18 px-3 py-2.5 text-left">
+              <div className="text-[10.5px] text-blue-100/85 truncate">
+                {t.w10Legend.expiredCount}
+              </div>
+              <div className="font-mono-num text-lg font-extrabold text-rose-200 mt-0.5">
+                {expiredCount}
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="w-full space-y-1">
+        <div className="pt-2 border-t border-white/15 flex items-center justify-between text-[11px] gap-2">
+          <span className="text-blue-100/90 font-mono-num">
+            {validOver1Yr + expiring6to12m}/{totalFarms} {t.w9FooterSuffix}
+          </span>
           <button
             onClick={onNavigateGcnValid}
-            className="text-[11px] font-semibold text-cyan-200 hover:text-white underline underline-offset-2 cursor-pointer"
+            className="font-semibold text-cyan-200 hover:text-white underline underline-offset-2 cursor-pointer whitespace-nowrap"
           >
-            {validOver1Yr + expiring6to12m}/{totalFarms} {t.w9FooterSuffix}
+            {t.w10ViewDetail} →
           </button>
-          <div
-            className="rounded-xl bg-white/15 px-2.5 py-1 text-[10.5px] font-mono-num text-cyan-100 truncate"
-            style={{
-              opacity: isExpanded ? 1 : 0,
-              transition: 'opacity 0.35s ease',
-            }}
-          >
-            {t.w9ValidShort}: <strong className="text-white">{validOver1Yr}</strong> ·{' '}
-            {t.w9ExpiredShort}: <strong className="text-rose-200">{expiredCount}</strong>
-          </div>
         </div>
       </section>
     );
@@ -1841,10 +1702,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   filters,
   onUpdateFilter,
   onNavigateTab,
-  weeklyOptions,
 }) => {
   const t = TRANSLATIONS[lang].overview;
-  const farmsUnit = TRANSLATIONS[lang].shell.farmsUnit;
+  const shellT = TRANSLATIONS[lang].shell;
+  const farmsUnit = shellT.farmsUnit;
   const clauseTitles = CLAUSE_TITLES_I18N[lang];
   const categoryLabels = CATEGORY_LABELS_I18N[lang];
 
@@ -1909,8 +1770,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     (grade: string) => onNavigateTab('iqa-car', undefined, grade),
     [onNavigateTab]
   );
-  const handleChangeWeekly = useCallback(
-    (weekly: string) => onUpdateFilter({ weekly }),
+  const handleChangeWeekFilter = useCallback(
+    (weekFilter: 'all' | number) => onUpdateFilter({ weekFilter }),
     [onUpdateFilter]
   );
 
@@ -1922,13 +1783,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     hoveredWidget === 'w4' || hoveredWidget === 'w5' || hoveredWidget === 'w6'
       ? hoveredWidget
       : 'default';
-  const row3Key: 'default' | 'w7' | 'w8' | 'w9' | 'w10' =
-    hoveredWidget === 'w7' ||
-    hoveredWidget === 'w8' ||
-    hoveredWidget === 'w9' ||
-    hoveredWidget === 'w10'
-      ? hoveredWidget
-      : 'default';
+  const row3Key: 'default' | 'w9' | 'w10' =
+    hoveredWidget === 'w9' || hoveredWidget === 'w10' ? hoveredWidget : 'default';
 
   const row1Weights = ROW1_WEIGHTS[row1Key];
   const row2Weights = ROW2_WEIGHTS[row2Key];
@@ -1997,10 +1853,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
   const gradeChartKey = useMemo(
     () =>
-      `grade-${filters.farmGroup}-${gradeBarData
+      `grade-${filters.farmGroup}-${filters.weekFilter}-${filters.dateFrom}-${filters.dateTo}-${gradeBarData
         .map((g) => `${g.grade}${g.count}`)
         .join('-')}`,
-    [filters.farmGroup, gradeBarData]
+    [filters.farmGroup, filters.weekFilter, filters.dateFrom, filters.dateTo, gradeBarData]
   );
 
   const calendarHighlights = useMemo<CalendarHighlightItem[]>(() => {
@@ -2068,22 +1924,6 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [data.beforeAfterSeries, t.w2TargetLabel]
   );
 
-  const localizedBreederSeries = useMemo<BreederSeriesPoint[]>(
-    () =>
-      data.breederVsFinisherSeries.map((pt, idx) => ({
-        ...pt,
-        metric: t.w4Metrics[idx] || pt.metric,
-      })),
-    [data.breederVsFinisherSeries, t.w4Metrics]
-  );
-
-  const peakBreederScore = useMemo(() => {
-    return localizedBreederSeries.reduce(
-      (best, cur) => (cur.breederScore > best.breederScore ? cur : best),
-      localizedBreederSeries[0]
-    );
-  }, [localizedBreederSeries]);
-
   const clauseChartData = useMemo<ClauseChartItem[]>(
     () =>
       data.clauses.map((c, idx) => ({
@@ -2094,16 +1934,6 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [data.clauses, clauseTitles, t.w5ClausePrefix]
   );
 
-  const picWorkloadWithTotal = useMemo(
-    () =>
-      data.picWorkloadMonths.map((m) => ({
-        ...m,
-        total: m.nhung + m.quyen + m.ladarat,
-      })),
-    [data.picWorkloadMonths]
-  );
-
-  const burstRays = useMemo(() => Array.from({ length: 36 }, (_, i) => i * 10), []);
   const planCompletionPct =
     data.totalPlanCount > 0 ? Math.round((data.totalActualCount / data.totalPlanCount) * 100) : 0;
 
@@ -2163,19 +1993,20 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           <Widget3QuickCalendar
             isExpanded={hoveredWidget === 'w3'}
             t={t}
-            weekly={filters.weekly}
-            weeklyOptions={weeklyOptions}
+            allWeeksLabel={shellT.allWeeks}
+            weekPrefix={shellT.weekPrefix}
+            weekFilter={filters.weekFilter}
             calendarHighlights={calendarHighlights}
             highlightDaySet={highlightDaySet}
             expiredCount={data.gcnSummary.expiredCount}
             outdated6mUpdate={data.gcnSummary.outdated6mUpdate}
-            onChangeWeekly={handleChangeWeekly}
+            onChangeWeekFilter={handleChangeWeekFilter}
           />
         </div>
       </div>
 
       {/* =================================================================
-          ROW 2 (3 WIDGETS): Cobalt Glowing Dual Line | 3-Step & 10 Clauses | NC & Grade Bar Chart
+          ROW 2 (3 WIDGETS): Breeder & Finisher Dual Bar Charts | 3-Step & 10 Clauses | NC & Grade Bar Chart
       ================================================================== */}
       <div className="elastic-row">
         <div
@@ -2188,9 +2019,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             isExpanded={hoveredWidget === 'w4'}
             isChartAnimActive={isChartAnimActive}
             t={t}
-            localizedBreederSeries={localizedBreederSeries}
-            peakBreederScore={peakBreederScore}
-            avgReplyDays={data.avgReplyDays}
+            farmsUnit={farmsUnit}
+            farmGroup={filters.farmGroup}
+            breederMetrics={data.breederGroupMetrics}
+            finisherMetrics={data.finisherGroupMetrics}
           />
         </div>
 
@@ -2236,45 +2068,13 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       </div>
 
       {/* =================================================================
-          ROW 3 (4 WIDGETS): PIC Stream Chart | Radial Burst | Cobalt Liquid Ring | GCN Donut
+          ROW 3 (2 BALANCED WIDGETS): Cobalt GCN Compliance | GCN Status Donut
       ================================================================== */}
-      <div className="elastic-row elastic-row-4">
-        <div
-          onMouseEnter={() => handleCardEnter('w7')}
-          onMouseLeave={() => handleCardLeave('w7')}
-          style={{ '--elastic-flex': row3Weights[0] } as React.CSSProperties}
-          className="elastic-card md:col-span-2 flex min-w-0"
-        >
-          <Widget7PicWorkload
-            isExpanded={hoveredWidget === 'w7'}
-            isChartAnimActive={isChartAnimActive}
-            t={t}
-            picTotals={data.picTotals}
-            picWorkloadWithTotal={picWorkloadWithTotal}
-          />
-        </div>
-
-        <div
-          onMouseEnter={() => handleCardEnter('w8')}
-          onMouseLeave={() => handleCardLeave('w8')}
-          style={{ '--elastic-flex': row3Weights[1] } as React.CSSProperties}
-          className="elastic-card flex min-w-0"
-        >
-          <Widget8TotalActivities
-            isExpanded={hoveredWidget === 'w8'}
-            t={t}
-            burstRays={burstRays}
-            totalPlanCount={data.totalPlanCount}
-            totalActualCount={data.totalActualCount}
-            planCompletionPct={planCompletionPct}
-            filteredPlanItemsLength={data.filteredPlanItems.length}
-          />
-        </div>
-
+      <div className="elastic-row elastic-row-2">
         <div
           onMouseEnter={() => handleCardEnter('w9')}
           onMouseLeave={() => handleCardLeave('w9')}
-          style={{ '--elastic-flex': row3Weights[2] } as React.CSSProperties}
+          style={{ '--elastic-flex': row3Weights[0] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
           <Widget9GcnCompliance
@@ -2283,6 +2083,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             gcnValidCompliancePct={data.gcnValidCompliancePct}
             validOver1Yr={data.gcnSummary.validOver1Yr}
             expiring6to12m={data.gcnSummary.expiring6to12m}
+            expiringUnder6m={data.gcnSummary.expiringUnder6m}
             expiredCount={data.gcnSummary.expiredCount}
             totalFarms={data.gcnSummary.totalFarms}
             onNavigateGcnValid={handleNavGcnValid}
@@ -2292,8 +2093,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         <div
           onMouseEnter={() => handleCardEnter('w10')}
           onMouseLeave={() => handleCardLeave('w10')}
-          style={{ '--elastic-flex': row3Weights[3] } as React.CSSProperties}
-          className="elastic-card md:col-span-2 flex min-w-0"
+          style={{ '--elastic-flex': row3Weights[1] } as React.CSSProperties}
+          className="elastic-card flex min-w-0"
         >
           <Widget10GcnDonut
             isExpanded={hoveredWidget === 'w10'}
