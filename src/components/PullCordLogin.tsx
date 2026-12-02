@@ -127,21 +127,18 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, scale: 1.03 }}
       transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-      className="relative min-h-screen w-full overflow-hidden select-none flex flex-col items-center justify-center px-4"
+      className="relative min-h-screen w-full overflow-x-hidden select-none flex flex-col items-center justify-start px-4 pb-12"
+      style={{
+        background:
+          'radial-gradient(ellipse 85% 65% at 50% 8%, #0F1629 0%, #090D18 52%, #060911 100%)',
+      }}
     >
-      {/* Background: Luxury Dark vs Illuminated Neon Gradient */}
+      {/* Subtle 4-corner atmospheric vignette so room edges stay deep dark */}
       <div
-        className="absolute inset-0 transition-opacity duration-700 ease-out"
+        className="pointer-events-none fixed inset-0 z-0"
         style={{
-          background: 'linear-gradient(180deg, #0B0F19 0%, #05070C 100%)',
-          opacity: isLightOn ? 0 : 1,
-        }}
-      />
-      <div
-        className="absolute inset-0 transition-opacity duration-700 ease-out"
-        style={{
-          background: 'linear-gradient(135deg, #6366F1 0%, #3B82F6 50%, #EC4899 100%)',
-          opacity: isLightOn ? 1 : 0,
+          background:
+            'radial-gradient(circle at 50% 42%, transparent 32%, rgba(4, 6, 12, 0.72) 78%, rgba(2, 4, 9, 0.94) 100%)',
         }}
       />
 
@@ -150,41 +147,30 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
         <LanguageSwitcher lang={lang} onChangeLang={onChangeLang} theme="dark" />
       </div>
 
-      {/* Animated Bokeh Orbs when Light is ON */}
-      <AnimatePresence>
-        {isLightOn && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.8 }}
-            className="pointer-events-none absolute inset-0 overflow-hidden"
-          >
-            <div
-              className="bokeh-orb absolute top-[18%] left-[12%] h-56 w-56 rounded-full bg-cyan-300/25 blur-3xl"
-              style={{ animationDelay: '0s' }}
-            />
-            <div
-              className="bokeh-orb absolute bottom-[12%] right-[14%] h-72 w-72 rounded-full bg-fuchsia-300/30 blur-3xl"
-              style={{ animationDelay: '-3s' }}
-            />
-            <div
-              className="bokeh-orb absolute top-[55%] left-[72%] h-40 w-40 rounded-full bg-white/20 blur-2xl"
-              style={{ animationDelay: '-5.5s' }}
-            />
-            <div
-              className="bokeh-orb absolute bottom-[22%] left-[22%] h-44 w-44 rounded-full bg-indigo-200/20 blur-2xl"
-              style={{ animationDelay: '-2s' }}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Subtle floating dust motes illuminated inside the spotlight cone when Light is ON */}
+      <div
+        className="pointer-events-none fixed inset-0 overflow-hidden z-10"
+        style={{ opacity: isLightOn ? 1 : 0, transition: 'opacity 0.6s ease' }}
+      >
+        <div
+          className="bokeh-orb absolute top-[34%] left-[42%] h-36 w-36 rounded-full bg-amber-200/15 blur-2xl"
+          style={{ animationDelay: '0s' }}
+        />
+        <div
+          className="bokeh-orb absolute top-[52%] right-[36%] h-44 w-44 rounded-full bg-indigo-400/20 blur-3xl"
+          style={{ animationDelay: '-2.5s' }}
+        />
+        <div
+          className="bokeh-orb absolute top-[66%] left-[38%] h-40 w-40 rounded-full bg-pink-400/15 blur-3xl"
+          style={{ animationDelay: '-5s' }}
+        />
+      </div>
 
-      {/* Luxury Ceiling Pendant Lamp & Mechanically Accurate Pull Cord */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center">
+      {/* Luxury Ceiling Pendant Lamp & Mechanically Accurate Pull Cord (in top flow) */}
+      <div className="relative z-10 flex flex-col items-center shrink-0">
         {/* Woven dark charcoal silk ceiling cable */}
         <div
-          className="w-[3px] h-10 sm:h-12 shadow-sm"
+          className="relative z-30 w-[3px] h-8 sm:h-10 shadow-sm"
           style={{
             background:
               'repeating-linear-gradient(180deg, #1F2937 0px, #1F2937 2px, #0F172A 2px, #0F172A 4px)',
@@ -196,17 +182,36 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
           style={{ rotate: shadeTilt, transformOrigin: '50% 0%' }}
           className="relative flex flex-col items-center"
         >
-          {/* Warm Conical Spotlight Halo radiating from inner lampshade cavity */}
+          {/* LAYER 1: Concentrated Warm Golden Bulb Center Bloom */}
           <div
-            className="pointer-events-none absolute top-[92px] left-1/2 -translate-x-1/2 transition-all duration-700 origin-top"
+            className="pointer-events-none absolute top-[88px] left-1/2 -translate-x-1/2 w-56 h-36 rounded-full"
             style={{
-              width: '780px',
-              height: '660px',
-              opacity: isLightOn ? 0.62 : 0,
-              transform: isLightOn ? 'scaleY(1)' : 'scaleY(0.3)',
+              opacity: isLightOn ? 0.92 : 0,
+              transition: 'opacity 0.6s ease',
+              mixBlendMode: 'screen',
               background:
-                'conic-gradient(from 180deg at 50% 0%, transparent 140deg, rgba(253, 230, 138, 0.45) 166deg, rgba(255, 251, 235, 0.62) 180deg, rgba(245, 158, 11, 0.35) 194deg, transparent 220deg)',
-              filter: 'blur(16px)',
+                'radial-gradient(circle at 50% 25%, rgba(254, 240, 138, 0.95) 0%, rgba(245, 158, 11, 0.55) 45%, transparent 75%)',
+              filter: 'blur(18px)',
+            }}
+          />
+
+          {/* LAYER 2: Realistic 45-degree Volumetric Light Cone radiating from lampshade mouth over the Login Form */}
+          <div
+            className="pointer-events-none absolute top-[102px] left-1/2 -translate-x-1/2 origin-top"
+            style={{
+              width: '860px',
+              height: '740px',
+              opacity: isLightOn ? 0.9 : 0,
+              transform: isLightOn ? 'scale(1)' : 'scale(0.86)',
+              transition: 'opacity 0.6s ease, transform 0.6s ease',
+              mixBlendMode: 'screen',
+              background:
+                'conic-gradient(from 180deg at 50% 0%, transparent 155deg, rgba(254, 240, 138, 0.16) 166deg, rgba(254, 249, 195, 0.36) 180deg, rgba(245, 158, 11, 0.16) 194deg, transparent 205deg)',
+              filter: 'blur(28px)',
+              maskImage:
+                'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 65%, transparent 100%)',
+              WebkitMaskImage:
+                'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 65%, transparent 100%)',
             }}
           />
 
@@ -216,7 +221,7 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
             height="138"
             viewBox="0 0 210 138"
             fill="none"
-            className="relative z-10 drop-shadow-[0_18px_32px_rgba(0,0,0,0.65)]"
+            className="relative z-30 drop-shadow-[0_18px_32px_rgba(0,0,0,0.65)]"
             aria-hidden="true"
           >
             <defs>
@@ -355,7 +360,7 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
               }
             }}
             style={{ left: '132px', top: '101px', transform: 'translateX(-50%)' }}
-            className="absolute z-20 flex flex-col items-center cursor-grab active:cursor-grabbing group px-4 pb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-full"
+            className="absolute z-30 flex flex-col items-center cursor-grab active:cursor-grabbing group px-4 pb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-full"
           >
             {/* Fine Metallic Brass Beaded Chain */}
             <motion.div
@@ -421,41 +426,59 @@ export const PullCordLogin: React.FC<PullCordLoginProps> = ({
         </motion.div>
       </div>
 
-      {/* Organic Blob Glass Sign In Form (Revealed when Light is ON) */}
+      {/* Organic Blob Glass Sign In Form — Guaranteed 44px+ clearance below pull-cord hint */}
       <AnimatePresence>
         {isLightOn && (
           <motion.div
             key="login-card-wrapper"
-            initial={{ opacity: 0, y: 28, scale: 0.92 }}
-            animate={{ opacity: 1, y: 0, scale: isLoggingIn ? 1.04 : 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.92 }}
-            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-20 mt-44 sm:mt-48 w-full max-w-[440px] flex items-center justify-center"
+            initial={{ opacity: 0, y: 24, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: isLoggingIn ? 1.03 : 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.94 }}
+            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            className="relative z-20 mt-[198px] sm:mt-[204px] w-full max-w-[440px] flex items-center justify-center"
           >
-            {/* Layer 1: Blurred purple/pink organic backdrop blob */}
+            {/* LAYER 3A: Indigo-Blue-Pink Neon Spotlight Halo directly behind Form */}
+            <div
+              className="pointer-events-none absolute -inset-12 rounded-full blur-3xl"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 45%, rgba(99, 102, 241, 0.72) 0%, rgba(59, 130, 246, 0.56) 42%, rgba(236, 72, 153, 0.52) 72%, transparent 95%)',
+              }}
+            />
+
+            {/* LAYER 3B: Organic Blob Purple/Pink Ambient Rim */}
             <div className="organic-blob-back absolute -inset-5 pointer-events-none" />
 
-            {/* Layer 2: Frosted glass organic card */}
+            {/* Layer 2 Glass Card with Warm Golden Top Spotlight Kiss */}
             <div
               key={shakeKey}
               className={`organic-blob-front relative w-full px-8 sm:px-11 pt-16 pb-10 text-white ${
                 errorMsg ? 'animate-shake' : ''
               }`}
             >
-              {/* Protruding Top Pure White 3D Glossy Orb with Thai Viet Corporation Logo */}
+              {/* Warm golden spotlight sheen kissing the top of the card & logo */}
               <div
-                className="absolute -top-12 left-1/2 -translate-x-1/2 w-24 h-24 rounded-full flex items-center justify-center ring-4 ring-white/55 p-2"
+                className="pointer-events-none absolute inset-0 rounded-[inherit]"
                 style={{
-                  background: 'radial-gradient(circle at 30% 25%, #ffffff 0%, #f8fafc 65%, #e2e8f0 100%)',
+                  background:
+                    'radial-gradient(ellipse 75% 42% at 50% 0%, rgba(254, 240, 138, 0.34) 0%, rgba(245, 158, 11, 0.12) 45%, transparent 78%)',
+                }}
+              />
+
+              {/* Protruding Top Pure White 3D Glossy Orb with Warm Spotlight Rim */}
+              <div
+                className="absolute -top-12 left-1/2 -translate-x-1/2 w-24 h-24 rounded-full flex items-center justify-center ring-4 ring-amber-100/75 p-2 z-10"
+                style={{
+                  background: 'radial-gradient(circle at 42% 20%, #ffffff 0%, #fffbeb 48%, #e2e8f0 100%)',
                   boxShadow:
-                    '0 18px 40px -6px rgba(15,23,42,0.45), 0 6px 14px rgba(59,130,246,0.28), inset 0 3px 4px rgba(255,255,255,1), inset 0 -4px 8px rgba(148,163,184,0.25)',
+                    '0 0 36px rgba(254, 240, 138, 0.65), 0 18px 40px -6px rgba(15,23,42,0.55), inset 0 3px 4px rgba(255,255,255,1), inset 0 -4px 8px rgba(148,163,184,0.25)',
                 }}
               >
                 <ThaiVietLogo variant="stacked" />
               </div>
 
               {/* Heading */}
-              <div className="text-center mb-6">
+              <div className="relative text-center mb-6">
                 <h1 className="font-display text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
                   {t.title}
                 </h1>
