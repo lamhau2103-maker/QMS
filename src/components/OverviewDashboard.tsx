@@ -21,12 +21,15 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  ShieldAlert,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import {
   ComputedQmsData,
   formatShortDayMonth,
   getWeek2027DateRange,
+  parseLocalDate,
 } from '../utils/qmsFilters';
 import {
   FarmGroupComparisonMetrics,
@@ -34,6 +37,9 @@ import {
   GcnStatusFilter,
   GlobalFilters,
   NavTab,
+  PriorityAlertCategory,
+  PriorityAlertItem,
+  PriorityAlertsSummary,
 } from '../types/qms';
 import {
   CATEGORY_LABELS_I18N,
@@ -573,14 +579,15 @@ const Widget2IqaBeforeAfter = memo<Widget2Props>(
 interface Widget3Props {
   isExpanded: boolean;
   t: (typeof TRANSLATIONS)[Language]['overview'];
+  farmsUnit: string;
   allWeeksLabel: string;
   weekPrefix: string;
   weekFilter: 'all' | number;
   calendarHighlights: CalendarHighlightItem[];
   highlightDaySet: Map<number, 'car' | 'gcn'>;
-  expiredCount: number;
-  outdated6mUpdate: number;
+  priorityAlerts: PriorityAlertsSummary;
   onChangeWeekFilter: (val: 'all' | number) => void;
+  onOpenPriorityModal: () => void;
 }
 
 const CALENDAR_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
@@ -589,14 +596,15 @@ const Widget3QuickCalendar = memo<Widget3Props>(
   ({
     isExpanded,
     t,
+    farmsUnit,
     allWeeksLabel,
     weekPrefix,
     weekFilter,
     calendarHighlights,
     highlightDaySet,
-    expiredCount,
-    outdated6mUpdate,
+    priorityAlerts,
     onChangeWeekFilter,
+    onOpenPriorityModal,
   }) => {
     const weekOpts = useMemo(
       () =>
@@ -610,6 +618,8 @@ const Widget3QuickCalendar = memo<Widget3Props>(
         }),
       [weekPrefix]
     );
+
+    const totalAlertCount = priorityAlerts.items.length;
 
     return (
       <section
@@ -670,40 +680,251 @@ const Widget3QuickCalendar = memo<Widget3Props>(
           </div>
         </div>
 
-        <div className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 p-3.5 text-white shadow-md">
+        <button
+          type="button"
+          onClick={onOpenPriorityModal}
+          className="w-full text-left rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 p-3.5 text-white shadow-md cursor-pointer hover:brightness-105 hover:-translate-y-0.5 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-blue-400/70"
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-blue-100 truncate">
-              {t.w3PriorityReminder}
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-50 truncate">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="truncate">{t.w3PriorityReminder}</span>
             </span>
-            <span className="text-[11px] font-mono-num text-blue-100 shrink-0">
-              {expiredCount + outdated6mUpdate} {t.w3Alerts}
+            <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10.5px] font-mono-num font-bold text-white shrink-0">
+              {totalAlertCount} {t.w3Alerts}
             </span>
           </div>
-          <p className="mt-1 text-xs font-medium leading-snug text-white truncate">
-            {calendarHighlights[0]?.label} · {t.w3ReminderSuffix} {outdated6mUpdate}{' '}
-            {t.w3ReminderTail}
+
+          <p className="mt-1.5 text-xs font-semibold leading-snug text-white truncate font-mono-num">
+            {t.w3OverdueLabel}: {priorityAlerts.overdueFarmCount} {farmsUnit} • {t.w3ExpiringLabel}:{' '}
+            {priorityAlerts.expiringFarmCount} {farmsUnit}
           </p>
-          <div
-            className="mt-1.5 flex items-center gap-2 text-[10.5px] text-blue-100 overflow-hidden"
-            style={{
-              opacity: isExpanded && calendarHighlights.length > 1 ? 1 : 0,
-              transition: 'opacity 0.35s ease',
-            }}
-          >
-            {calendarHighlights[1] && (
-              <span className="inline-flex items-center gap-1.5 truncate">
-                <span className="px-1.5 py-0.5 rounded bg-white/15 font-mono-num font-bold text-white shrink-0">
-                  {calendarHighlights[1].day}/01
-                </span>
-                <span className="truncate">{calendarHighlights[1].label}</span>
-              </span>
-            )}
+
+          <div className="mt-1.5 text-[10.5px] font-medium text-cyan-200 flex items-center justify-between gap-2">
+            <span className="truncate">{t.w3ClickToView}</span>
           </div>
-        </div>
+        </button>
       </section>
     );
   }
 );
+
+interface PriorityAlertsModalProps {
+  open: boolean;
+  onClose: () => void;
+  t: (typeof TRANSLATIONS)[Language]['overview'];
+  farmsUnit: string;
+  priorityAlerts: PriorityAlertsSummary;
+  onNavigateItem: (item: PriorityAlertItem) => void;
+}
+
+function formatPriorityDate(dateStr: string | null): string | null {
+  const parsed = parseLocalDate(dateStr);
+  if (!parsed) return dateStr;
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const yyyy = parsed.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+const PriorityAlertsModal: React.FC<PriorityAlertsModalProps> = ({
+  open,
+  onClose,
+  t,
+  farmsUnit,
+  priorityAlerts,
+  onNavigateItem,
+}) => {
+  const [filterSeverity, setFilterSeverity] = useState<'all' | 'overdue' | 'expiring'>('all');
+  const m = t.priorityModal;
+
+  useEffect(() => {
+    if (!open) return;
+    setFilterSeverity('all');
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
+  const visibleItems = useMemo(() => {
+    if (filterSeverity === 'all') return priorityAlerts.items;
+    return priorityAlerts.items.filter((it) => it.severity === filterSeverity);
+  }, [priorityAlerts.items, filterSeverity]);
+
+  if (!open) return null;
+
+  const getCategoryLabel = (cat: PriorityAlertCategory) => {
+    if (cat === 'ATDB') return m.catAtdb;
+    if (cat === 'ATTP') return m.catAttp;
+    if (cat === 'OUTDATED_6M') return m.catOutdated6m;
+    return m.catCarLog;
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={m.title}
+    >
+      <div
+        className="w-full max-w-3xl rounded-3xl bg-white/92 backdrop-blur-xl border border-white/85 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Glass Header */}
+        <div className="cobalt-card px-5 py-4 text-white flex items-start justify-between gap-3 shrink-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 mt-0.5">
+              <ShieldAlert className="w-5 h-5 text-amber-300" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-display text-base sm:text-lg font-extrabold text-white truncate">
+                {m.title}
+              </h3>
+              <p className="text-xs text-blue-100/90 mt-0.5">{m.sub}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={m.closeBtn}
+            className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Summary & Quick Severity Filter Bar */}
+        <div className="px-5 py-3 bg-slate-50/85 border-b border-slate-200/75 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setFilterSeverity('all')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                filterSeverity === 'all'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {m.filterAll} ({priorityAlerts.items.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterSeverity('overdue')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                filterSeverity === 'overdue'
+                  ? 'bg-red-600 text-white shadow-sm'
+                  : 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100'
+              }`}
+            >
+              {m.filterOverdue}: {priorityAlerts.overdueFarmCount} {farmsUnit} (
+              {priorityAlerts.overdueAlertCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterSeverity('expiring')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                filterSeverity === 'expiring'
+                  ? 'bg-amber-500 text-white shadow-sm'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              {m.filterExpiring}: {priorityAlerts.expiringFarmCount} {farmsUnit} (
+              {priorityAlerts.expiringAlertCount})
+            </button>
+          </div>
+        </div>
+
+        {/* Prioritized Alert Rows */}
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1">
+          {visibleItems.length === 0 ? (
+            <div className="py-12 text-center text-sm text-slate-500">{m.empty}</div>
+          ) : (
+            visibleItems.map((item) => {
+              const isOverdue = item.severity === 'overdue';
+              const absDays = Math.abs(item.daysDelta);
+              const formattedDate = formatPriorityDate(item.expiredDate);
+
+              return (
+                <div
+                  key={item.id}
+                  className={`rounded-2xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${
+                    isOverdue
+                      ? 'bg-red-50/90 border-red-200 hover:border-red-300'
+                      : 'bg-amber-50/90 border-amber-200 hover:border-amber-300'
+                  }`}
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-[10.5px] font-extrabold tracking-wide text-white shadow-xs ${
+                          isOverdue ? 'bg-red-600' : 'bg-amber-500'
+                        }`}
+                      >
+                        {isOverdue ? m.badgeOverdue : m.badgeExpiring}
+                        {' · '}
+                        {isOverdue
+                          ? `${m.overduePrefix} ${absDays} ${m.daysUnit}`
+                          : `${m.remainingPrefix} ${absDays} ${m.daysUnit}`}
+                      </span>
+
+                      <span className="px-2 py-0.5 rounded-lg bg-white/90 border border-slate-200/80 text-[10.5px] font-bold text-slate-700">
+                        {getCategoryLabel(item.category)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-display text-sm font-extrabold text-slate-900">
+                        {item.farmName}
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-500">
+                        {item.farmType} · {item.region}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                      <span>
+                        {m.expiredDateLabel}:{' '}
+                        <strong className="font-mono-num text-slate-800">
+                          {formattedDate || m.notAvailable}
+                        </strong>
+                      </span>
+                      <span
+                        className={`font-mono-num font-bold ${
+                          isOverdue ? 'text-red-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {isOverdue
+                          ? `${m.overduePrefix} ${absDays} ${m.daysUnit}`
+                          : `${m.remainingPrefix} ${absDays} ${m.daysUnit}`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigateItem(item)}
+                    className={`shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer whitespace-nowrap ${
+                      isOverdue
+                        ? 'bg-red-600 hover:bg-red-700 text-white'
+                        : 'bg-amber-500 hover:bg-amber-600 text-white'
+                    }`}
+                  >
+                    <span>{item.targetTab === 'gcn' ? m.openGcnBtn : m.openCarBtn}</span>
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 interface GroupBarPanelProps {
   title: string;
@@ -1711,12 +1932,28 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
   // Enable Recharts draw animation only on initial load, then disable permanently for 60fps resize
   const [isChartAnimActive, setIsChartAnimActive] = useState(true);
+  const [priorityModalOpen, setPriorityModalOpen] = useState(false);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setIsChartAnimActive(false);
     }, 950);
     return () => window.clearTimeout(timer);
   }, []);
+
+  const handleOpenPriorityModal = useCallback(() => setPriorityModalOpen(true), []);
+  const handleClosePriorityModal = useCallback(() => setPriorityModalOpen(false), []);
+  const handleNavigatePriorityItem = useCallback(
+    (item: PriorityAlertItem) => {
+      setPriorityModalOpen(false);
+      if (item.targetTab === 'gcn') {
+        onNavigateTab('gcn', item.targetGcnStatus || 'all');
+      } else {
+        onNavigateTab('iqa-car');
+      }
+    },
+    [onNavigateTab]
+  );
 
   // Fluid Elastic Reflow on Hover with 220ms hoverIntent
   const [hoveredWidget, setHoveredWidget] = useState<WidgetId | null>(null);
@@ -1993,14 +2230,15 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           <Widget3QuickCalendar
             isExpanded={hoveredWidget === 'w3'}
             t={t}
+            farmsUnit={farmsUnit}
             allWeeksLabel={shellT.allWeeks}
             weekPrefix={shellT.weekPrefix}
             weekFilter={filters.weekFilter}
             calendarHighlights={calendarHighlights}
             highlightDaySet={highlightDaySet}
-            expiredCount={data.gcnSummary.expiredCount}
-            outdated6mUpdate={data.gcnSummary.outdated6mUpdate}
+            priorityAlerts={data.priorityAlerts}
             onChangeWeekFilter={handleChangeWeekFilter}
+            onOpenPriorityModal={handleOpenPriorityModal}
           />
         </div>
       </div>
@@ -2109,6 +2347,16 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           />
         </div>
       </div>
+
+      {/* Priority Alerts Detail Modal */}
+      <PriorityAlertsModal
+        open={priorityModalOpen}
+        onClose={handleClosePriorityModal}
+        t={t}
+        farmsUnit={farmsUnit}
+        priorityAlerts={data.priorityAlerts}
+        onNavigateItem={handleNavigatePriorityItem}
+      />
     </div>
   );
 };

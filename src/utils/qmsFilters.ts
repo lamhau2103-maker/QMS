@@ -10,6 +10,8 @@ import {
   GlobalFilters,
   GradeCounts,
   MonthlyTotal,
+  PriorityAlertItem,
+  PriorityAlertsSummary,
   QmsApiPayload,
 } from '../types/qms';
 
@@ -215,7 +217,14 @@ export function matchesGcnStatusFilter(record: GcnRecord, filter: GcnStatusFilte
   if (filter === 'all') return true;
   if (filter === 'outdated6mUpdate') return isOutdatedUpdate(record.updateStatus);
   if (filter === 'expiredCount') {
-    return record.atdb?.status === 'Đã hết hạn' || record.attp?.status === 'Đã hết hạn';
+    const a = record.atdb?.daysLeft;
+    const b = record.attp?.daysLeft;
+    return (
+      record.atdb?.status === 'Đã hết hạn' ||
+      record.attp?.status === 'Đã hết hạn' ||
+      (a !== null && a < 0) ||
+      (b !== null && b < 0)
+    );
   }
   if (filter === 'expiringUnder6m') {
     const a = record.atdb?.daysLeft;
@@ -291,6 +300,184 @@ export interface ComputedQmsData {
   filteredGcnRecords: GcnRecord[];
   gcnSummary: GcnSummary;
   gcnValidCompliancePct: number;
+  priorityAlerts: PriorityAlertsSummary;
+}
+
+function formatIsoYmd(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function diffDaysNoon(target: Date, refNoon: Date): number {
+  return Math.round((target.getTime() - refNoon.getTime()) / 86400000);
+}
+
+function computePriorityAlerts(
+  gcnRecords: GcnRecord[],
+  auditFarms: FarmAuditRecord[]
+): PriorityAlertsSummary {
+  const now = new Date();
+  const todayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0);
+  const items: PriorityAlertItem[] = [];
+
+  const checkCert = (
+    rec: GcnRecord,
+    certType: 'ATDB' | 'ATTP',
+    cert: GcnRecord['atdb']
+  ) => {
+    if (!cert) return;
+    const expDate = parseLocalDate(cert.expiredDate);
+    const days =
+      cert.daysLeft !== null && !Number.isNaN(cert.daysLeft)
+        ? cert.daysLeft
+        : expDate
+        ? diffDaysNoon(expDate, todayNoon)
+        : null;
+
+    if (cert.status === 'Đã hết hạn' || (days !== null && days < 0)) {
+      const daysDelta = days !== null && days < 0 ? days : -1;
+      items.push({
+        id: `gcn-${certType.toLowerCase()}-${rec.farmName}`,
+        farmName: rec.farmName,
+        farmType: rec.farmType,
+        region: rec.region || 'South',
+        severity: 'overdue',
+        category: certType,
+        expiredDate: cert.expiredDate || null,
+        daysDelta,
+        targetTab: 'gcn',
+        targetGcnStatus: 'expiredCount',
+      });
+    } else if (
+      cert.status === 'Sắp hết hạn < 6 tháng' ||
+      (days !== null && days >= 0 && days < 180)
+    ) {
+      const daysDelta = days !== null && days >= 0 ? days : 0;
+      items.push({
+        id: `gcn-${certType.toLowerCase()}-${rec.farmName}`,
+        farmName: rec.farmName,
+        farmType: rec.farmType,
+        region: rec.region || 'South',
+        severity: 'expiring',
+        category: certType,
+        expiredDate: cert.expiredDate || null,
+        daysDelta,
+        targetTab: 'gcn',
+        targetGcnStatus: 'expiringUnder6m',
+      });
+    }
+  };
+
+  gcnRecords.forEach((rec) => {
+    checkCert(rec, 'ATDB', rec.atdb);
+    checkCert(rec, 'ATTP', rec.attp);
+
+    if (isOutdatedUpdate(rec.updateStatus)) {
+      const lastUpd = parseLocalDate(rec.lastUpdated);
+      let dueStr: string | null = null;
+      let daysDelta = -180;
+      if (lastUpd) {
+        const due = new Date(
+          lastUpd.getFullYear(),
+          lastUpd.getMonth() + 6,
+          lastUpd.getDate(),
+          12,
+          0,
+          0,
+          0
+        );
+        dueStr = formatIsoYmd(due);
+        const diff = diffDaysNoon(due, todayNoon);
+        daysDelta = diff < 0 ? diff : -1;
+      }
+      items.push({
+        id: `gcn-6m-${rec.farmName}`,
+        farmName: rec.farmName,
+        farmType: rec.farmType,
+        region: rec.region || 'South',
+        severity: 'overdue',
+        category: 'OUTDATED_6M',
+        expiredDate: dueStr,
+        daysDelta,
+        targetTab: 'gcn',
+        targetGcnStatus: 'outdated6mUpdate',
+      });
+    }
+  });
+
+  // CAR Log: strictly overdue (< 0 days) or due within 3 days (0..3 days) for unresponded audits
+  auditFarms.forEach((f, idx) => {
+    const hasResponded =
+      f.replyDaysCR > 0 || f.replyDaysMA > 0 || f.replyDaysMi > 0 || Boolean(f.reportSentDate);
+    if (hasResponded) return;
+    if (!f.auditDate && (f.nc?.total || 0) <= 0) return;
+
+    const auditD = parseLocalDate(f.auditDate);
+    if (!auditD) return;
+    const windowDays = (f.nc?.CR || 0) > 0 ? 3 : 7;
+    const due = new Date(
+      auditD.getFullYear(),
+      auditD.getMonth(),
+      auditD.getDate() + windowDays,
+      12,
+      0,
+      0,
+      0
+    );
+    const diff = diffDaysNoon(due, todayNoon);
+    if (diff < 0) {
+      items.push({
+        id: `car-${f.farmType}-${f.farmName}-${idx}`,
+        farmName: f.farmName,
+        farmType: f.farmType,
+        region: f.region || 'South',
+        severity: 'overdue',
+        category: 'CAR_LOG',
+        expiredDate: formatIsoYmd(due),
+        daysDelta: diff,
+        targetTab: 'iqa-car',
+      });
+    } else if (diff <= 3) {
+      items.push({
+        id: `car-${f.farmType}-${f.farmName}-${idx}`,
+        farmName: f.farmName,
+        farmType: f.farmType,
+        region: f.region || 'South',
+        severity: 'expiring',
+        category: 'CAR_LOG',
+        expiredDate: formatIsoYmd(due),
+        daysDelta: diff,
+        targetTab: 'iqa-car',
+      });
+    }
+  });
+
+  // Sort strictly: Overdue (longest overdue / most negative daysDelta first) -> Expiring (fewest days left first)
+  items.sort((a, b) => {
+    if (a.severity !== b.severity) {
+      return a.severity === 'overdue' ? -1 : 1;
+    }
+    if (a.daysDelta !== b.daysDelta) {
+      return a.daysDelta - b.daysDelta;
+    }
+    return a.farmName.localeCompare(b.farmName);
+  });
+
+  const overdueItems = items.filter((it) => it.severity === 'overdue');
+  const expiringItems = items.filter((it) => it.severity === 'expiring');
+
+  const overdueFarms = new Set(overdueItems.map((it) => normalizeText(it.farmName).toLowerCase()));
+  const expiringFarms = new Set(expiringItems.map((it) => normalizeText(it.farmName).toLowerCase()));
+
+  return {
+    items,
+    overdueAlertCount: overdueItems.length,
+    expiringAlertCount: expiringItems.length,
+    overdueFarmCount: overdueFarms.size,
+    expiringFarmCount: expiringFarms.size,
+  };
 }
 
 function avgPositiveFarmField(
@@ -737,6 +924,8 @@ export function computeFilteredQmsData(
     isTimeFiltered
   );
 
+  const priorityAlerts = computePriorityAlerts(filteredGcnRecords, filteredAllFarms);
+
   return {
     isTimeFiltered,
     picList,
@@ -766,5 +955,6 @@ export function computeFilteredQmsData(
     filteredGcnRecords,
     gcnSummary,
     gcnValidCompliancePct,
+    priorityAlerts,
   };
 }

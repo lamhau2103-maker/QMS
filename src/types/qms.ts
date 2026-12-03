@@ -185,3 +185,27 @@ export interface GlobalFilters {
   dateFrom: string;
   dateTo: string;
 }
+
+export type PriorityAlertSeverity = 'overdue' | 'expiring';
+export type PriorityAlertCategory = 'ATDB' | 'ATTP' | 'OUTDATED_6M' | 'CAR_LOG';
+
+export interface PriorityAlertItem {
+  id: string;
+  farmName: string;
+  farmType: string;
+  region: string;
+  severity: PriorityAlertSeverity;
+  category: PriorityAlertCategory;
+  expiredDate: string | null;
+  daysDelta: number;
+  targetTab: 'gcn' | 'iqa-car';
+  targetGcnStatus?: GcnStatusFilter;
+}
+
+export interface PriorityAlertsSummary {
+  items: PriorityAlertItem[];
+  overdueAlertCount: number;
+  expiringAlertCount: number;
+  overdueFarmCount: number;
+  expiringFarmCount: number;
+}
