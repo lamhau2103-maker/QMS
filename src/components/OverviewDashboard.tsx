@@ -42,19 +42,17 @@ import {
   PriorityAlertsSummary,
 } from '../types/qms';
 import {
-  CATEGORY_LABELS_I18N,
   CLAUSE_TITLES_I18N,
   Language,
   TRANSLATIONS,
 } from '../i18n/translations';
 
-type WidgetId = 'w1' | 'w2' | 'w3' | 'w4' | 'w5' | 'w6' | 'w9' | 'w10';
+type WidgetId = 'w2' | 'w3' | 'w4' | 'w5' | 'w6' | 'w9' | 'w10';
 
-const ROW1_WEIGHTS: Record<'default' | 'w1' | 'w2' | 'w3', [number, number, number]> = {
-  default: [1, 1, 1],
-  w1: [1.45, 0.78, 0.78],
-  w2: [0.78, 1.45, 0.78],
-  w3: [0.78, 0.78, 1.45],
+const ROW1_WEIGHTS: Record<'default' | 'w2' | 'w3', [number, number]> = {
+  default: [1.28, 0.92],
+  w2: [1.55, 0.78],
+  w3: [0.85, 1.35],
 };
 
 const ROW2_WEIGHTS: Record<'default' | 'w4' | 'w5' | 'w6', [number, number, number]> = {
@@ -111,10 +109,10 @@ interface ClauseChartItem {
   ncCount: number;
 }
 
-interface GroupBarPoint {
+interface ComparisonBarPoint {
   category: 'CR' | 'MA' | 'Mi';
-  ncCount: number;
-  replyDays: number;
+  breeder: number;
+  finisher: number;
 }
 
 const GRADE_STYLE_CONFIG: Array<{
@@ -207,192 +205,8 @@ const CapsuleBarShape = (props: any) => {
 };
 
 /* ============================================================================
-   MEMOIZED WIDGETS 1–10 (Prevent unrelated re-renders on hover)
+   MEMOIZED WIDGETS (Prevent unrelated re-renders on hover)
 ============================================================================ */
-
-interface Widget1Props {
-  isExpanded: boolean;
-  isChartAnimActive: boolean;
-  t: (typeof TRANSLATIONS)[Language]['overview'];
-  categoryLabels: Record<'iqa_gsf' | 'atdb' | 'attp' | 'vietgap' | 'lab', string>;
-  monthlyPlanVsActual: ComputedQmsData['monthlyPlanVsActual'];
-  categoryProgress: ComputedQmsData['categoryProgress'];
-  totalPlanCount: number;
-  totalActualCount: number;
-  planCompletionPct: number;
-  onNavigateAnnualPlan: () => void;
-}
-
-const Widget1AnnualPlan = memo<Widget1Props>(
-  ({
-    isExpanded,
-    isChartAnimActive,
-    t,
-    categoryLabels,
-    monthlyPlanVsActual,
-    categoryProgress,
-    totalPlanCount,
-    totalActualCount,
-    planCompletionPct,
-    onNavigateAnnualPlan,
-  }) => {
-    return (
-      <section
-        className={`w-full glass-card rounded-3xl p-5 flex flex-col justify-between ${
-          isExpanded ? 'elastic-card-expanded' : ''
-        }`}
-      >
-        <div className="flex items-start justify-between gap-3 mb-3">
-          <div className="min-w-0">
-            <h2 className="font-display text-[15px] font-bold text-slate-900">{t.w1Title}</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {t.w1SubPrefix}{' '}
-              <span className="font-mono-num font-semibold text-blue-600">{totalPlanCount}</span>{' '}
-              {t.w1SubMid}{' '}
-              <span className="font-mono-num font-semibold text-emerald-600">
-                {totalActualCount}
-              </span>{' '}
-              ({planCompletionPct}%)
-            </p>
-          </div>
-          <button
-            onClick={onNavigateAnnualPlan}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>{t.detailBtn}</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center flex-1 min-w-0">
-          <div className="sm:col-span-7 min-w-0 h-[205px]">
-            <ResponsiveContainer width="100%" height="100%" debounce={250}>
-              <AreaChart
-                data={monthlyPlanVsActual}
-                margin={{ top: 18, right: 10, left: -24, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id="planAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#2563EB" stopOpacity={0.34} />
-                    <stop offset="95%" stopColor="#2563EB" stopOpacity={0.02} />
-                  </linearGradient>
-                  <linearGradient id="actualAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#06B6D4" stopOpacity={0.38} />
-                    <stop offset="95%" stopColor="#06B6D4" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke="rgba(148,163,184,0.22)"
-                />
-                <XAxis
-                  dataKey="month"
-                  tick={{ fontSize: 10, fill: '#64748B' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'rgba(255,255,255,0.94)',
-                    borderRadius: '14px',
-                    border: '1px solid rgba(226,232,240,0.9)',
-                    fontSize: '12px',
-                    boxShadow: '0 10px 25px rgba(15,23,42,0.1)',
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="plan"
-                  name={t.w1PlanName}
-                  stroke="#2563EB"
-                  strokeWidth={2.4}
-                  fillOpacity={1}
-                  fill="url(#planAreaGrad)"
-                  isAnimationActive={isChartAnimActive}
-                >
-                  <LabelList
-                    dataKey="plan"
-                    position="top"
-                    fill="#1D4ED8"
-                    fontSize={10}
-                    fontWeight={700}
-                    style={{
-                      opacity: isExpanded ? 1 : 0,
-                      transition: 'opacity 0.35s ease',
-                      pointerEvents: 'none',
-                    }}
-                  />
-                </Area>
-                <Area
-                  type="monotone"
-                  dataKey="actual"
-                  name={t.w1ActualName}
-                  stroke="#06B6D4"
-                  strokeWidth={2.2}
-                  fillOpacity={1}
-                  fill="url(#actualAreaGrad)"
-                  isAnimationActive={isChartAnimActive}
-                >
-                  <LabelList
-                    dataKey="actual"
-                    position="bottom"
-                    fill="#0891B2"
-                    fontSize={10}
-                    fontWeight={700}
-                    style={{
-                      opacity: isExpanded ? 1 : 0,
-                      transition: 'opacity 0.35s ease',
-                      pointerEvents: 'none',
-                    }}
-                  />
-                </Area>
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="sm:col-span-5 space-y-2.5 min-w-0">
-            {categoryProgress.map((cat) => {
-              const label =
-                categoryLabels[cat.key as keyof typeof categoryLabels] || cat.label;
-              return (
-                <div key={cat.key} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-medium text-slate-700 truncate pr-1" title={label}>
-                      {label}
-                    </span>
-                    <span className="font-mono-num font-bold text-slate-800 shrink-0">
-                      {cat.pct}%{' '}
-                      <span
-                        className="text-slate-400 font-normal elastic-reveal"
-                        style={{
-                          maxWidth: isExpanded ? '72px' : '44px',
-                          opacity: isExpanded ? 1 : 0.78,
-                        }}
-                      >
-                        ({cat.actual}/{cat.plan})
-                      </span>
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-200/70 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${Math.max(cat.pct, cat.plan > 0 ? 4 : 0)}%`,
-                        backgroundColor: cat.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-    );
-  }
-);
 
 interface Widget2Props {
   isExpanded: boolean;
@@ -926,86 +740,97 @@ const PriorityAlertsModal: React.FC<PriorityAlertsModalProps> = ({
   );
 };
 
-interface GroupBarPanelProps {
+interface MetricComparisonPanelProps {
   title: string;
-  metrics: FarmGroupComparisonMetrics;
-  isHighlighted: boolean;
-  isDimmed: boolean;
+  subtitle: string;
+  badgeText: string;
+  data: ComparisonBarPoint[];
+  unitSuffix: string;
+  tooltipUnit: string;
+  yDomainMin: number;
+  farmGroup: FarmGroupFilter;
   isChartAnimActive: boolean;
   t: (typeof TRANSLATIONS)[Language]['overview'];
-  farmsUnit: string;
-  ncGradId: string;
-  dayGradId: string;
+  breederGradId: string;
+  finisherGradId: string;
 }
 
-const GroupBarPanel: React.FC<GroupBarPanelProps> = ({
+const renderComparisonBarLabel = (
+  labelProps: any,
+  fill: string,
+  dimmed: boolean,
+  unitSuffix = ''
+) => {
+  const { x, y, width, value } = labelProps;
+  if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number') {
+    return null;
+  }
+  const numVal = Number(value ?? 0);
+  if (Number.isNaN(numVal)) return null;
+  return (
+    <text
+      x={x + width / 2}
+      y={y - 6}
+      textAnchor="middle"
+      fill={fill}
+      fillOpacity={dimmed ? 0.4 : 1}
+      fontSize={10.5}
+      fontWeight={800}
+      className="font-mono-num"
+      style={{ pointerEvents: 'none' }}
+    >
+      {numVal}
+      {unitSuffix}
+    </text>
+  );
+};
+
+const MetricComparisonPanel: React.FC<MetricComparisonPanelProps> = ({
   title,
-  metrics,
-  isHighlighted,
-  isDimmed,
+  subtitle,
+  badgeText,
+  data,
+  unitSuffix,
+  tooltipUnit,
+  yDomainMin,
+  farmGroup,
   isChartAnimActive,
   t,
-  farmsUnit,
-  ncGradId,
-  dayGradId,
+  breederGradId,
+  finisherGradId,
 }) => {
-  const barData = useMemo<GroupBarPoint[]>(
-    () => [
-      { category: 'CR', ncCount: metrics.ncCR, replyDays: metrics.replyCR },
-      { category: 'MA', ncCount: metrics.ncMA, replyDays: metrics.replyMA },
-      { category: 'Mi', ncCount: metrics.ncMi, replyDays: metrics.replyMi },
-    ],
-    [metrics]
-  );
+  const breederDimmed = farmGroup === 'finisher';
+  const finisherDimmed = farmGroup === 'breeder';
 
   return (
-    <div
-      className={`rounded-2xl bg-white/10 border p-3 flex flex-col justify-between transition-all duration-300 min-w-0 ${
-        isHighlighted
-          ? 'border-cyan-300/85 ring-1 ring-cyan-300/60 bg-white/15'
-          : isDimmed
-          ? 'border-white/15 opacity-70'
-          : 'border-white/20'
-      }`}
-    >
-      {/* Panel Title & Avg Score Badge */}
+    <div className="rounded-2xl bg-white/10 border border-white/20 p-3 flex flex-col justify-between transition-all duration-300 min-w-0">
       <div className="flex items-start justify-between gap-2 mb-1.5">
         <div className="min-w-0">
-          <div className="text-xs font-bold text-white truncate">{title}</div>
-          <div className="text-[10px] text-blue-100/80 font-mono-num">
-            {metrics.auditedFarms} {farmsUnit}
+          <div className="text-xs font-bold text-white truncate" title={title}>
+            {title}
           </div>
+          <div className="text-[10px] text-blue-100/80 truncate">{subtitle}</div>
         </div>
 
-        <div className="rounded-xl bg-white/95 text-slate-900 px-2 py-1 shadow-sm shrink-0 text-right">
-          <div className="text-[9px] font-semibold text-slate-500 leading-none">
-            {t.w4AvgScoreLabel}
-          </div>
-          <div className="font-mono-num text-xs font-extrabold text-blue-700 leading-tight mt-0.5">
-            {metrics.avgScoreBefore}
-            {metrics.avgScoreAfter > 0 ? (
-              <span className="text-emerald-600"> → {metrics.avgScoreAfter}</span>
-            ) : null}{' '}
-            <span className="text-[9px] font-semibold text-slate-500">{t.w4ScoreUnit}</span>
-          </div>
+        <div className="rounded-lg bg-white/15 border border-white/20 px-2 py-0.5 text-[10px] font-semibold text-blue-50 font-mono-num shrink-0">
+          {badgeText}
         </div>
       </div>
 
-      {/* Grouped Bar Chart (CR / MA / Mi: NC Count vs Avg Reply Days) */}
       <div className="w-full h-[182px]">
         <ResponsiveContainer width="100%" height="100%" debounce={250}>
           <BarChart
-            data={barData}
-            margin={{ top: 22, right: 6, left: 6, bottom: 2 }}
-            barGap={5}
+            data={data}
+            margin={{ top: 24, right: 6, left: 6, bottom: 2 }}
+            barGap={6}
             barCategoryGap="24%"
           >
             <defs>
-              <linearGradient id={ncGradId} x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={breederGradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#67E8F9" />
                 <stop offset="100%" stopColor="#0EA5E9" />
               </linearGradient>
-              <linearGradient id={dayGradId} x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={finisherGradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#FDE68A" />
                 <stop offset="100%" stopColor="#F59E0B" />
               </linearGradient>
@@ -1023,21 +848,17 @@ const GroupBarPanel: React.FC<GroupBarPanelProps> = ({
               tickLine={false}
             />
             <YAxis
-              yAxisId="nc"
               hide
-              domain={[0, (dataMax: number) => Math.max(20, Math.ceil(dataMax * 1.25))]}
-            />
-            <YAxis
-              yAxisId="days"
-              orientation="right"
-              hide
-              domain={[0, (dataMax: number) => Math.max(8, Math.ceil(dataMax * 1.32))]}
+              domain={[
+                0,
+                (dataMax: number) => Math.max(yDomainMin, Math.ceil(dataMax * 1.28)),
+              ]}
             />
             <Tooltip
               cursor={{ fill: 'rgba(255,255,255,0.08)', radius: 8 }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
-                const pt = payload[0]?.payload as GroupBarPoint | undefined;
+                const pt = payload[0]?.payload as ComparisonBarPoint | undefined;
                 if (!pt) return null;
                 return (
                   <div className="rounded-xl bg-slate-900/95 border border-white/20 px-3 py-2 text-xs text-white shadow-xl">
@@ -1045,16 +866,17 @@ const GroupBarPanel: React.FC<GroupBarPanelProps> = ({
                       {title} · {pt.category}
                     </div>
                     <div className="flex items-center justify-between gap-3 font-mono-num">
-                      <span className="text-sky-300">{t.w4NcCountSeries}:</span>
+                      <span className="text-sky-300">{t.w4BreederShort}:</span>
                       <strong>
-                        {pt.ncCount} {t.w5NcUnit}
+                        {pt.breeder}
+                        {tooltipUnit}
                       </strong>
                     </div>
                     <div className="flex items-center justify-between gap-3 font-mono-num mt-0.5">
-                      <span className="text-amber-300">{t.w4ReplyDaysSeries}:</span>
+                      <span className="text-amber-300">{t.w4FinisherShort}:</span>
                       <strong>
-                        {pt.replyDays}
-                        {t.dayShort}
+                        {pt.finisher}
+                        {tooltipUnit}
                       </strong>
                     </div>
                   </div>
@@ -1062,37 +884,35 @@ const GroupBarPanel: React.FC<GroupBarPanelProps> = ({
               }}
             />
             <Bar
-              yAxisId="nc"
-              dataKey="ncCount"
-              name={t.w4NcCountSeries}
-              fill={`url(#${ncGradId})`}
+              dataKey="breeder"
+              name={t.w4BreederFull}
+              fill={`url(#${breederGradId})`}
+              fillOpacity={breederDimmed ? 0.35 : 1}
               maxBarSize={22}
               radius={[6, 6, 2, 2]}
               isAnimationActive={isChartAnimActive}
             >
               <LabelList
-                dataKey="ncCount"
-                position="top"
-                fill="#E0F2FE"
-                fontSize={10.5}
-                fontWeight={800}
+                dataKey="breeder"
+                content={(props: any) =>
+                  renderComparisonBarLabel(props, '#E0F2FE', breederDimmed, unitSuffix)
+                }
               />
             </Bar>
             <Bar
-              yAxisId="days"
-              dataKey="replyDays"
-              name={t.w4ReplyDaysSeries}
-              fill={`url(#${dayGradId})`}
+              dataKey="finisher"
+              name={t.w4FinisherFull}
+              fill={`url(#${finisherGradId})`}
+              fillOpacity={finisherDimmed ? 0.35 : 1}
               maxBarSize={22}
               radius={[6, 6, 2, 2]}
               isAnimationActive={isChartAnimActive}
             >
               <LabelList
-                dataKey="replyDays"
-                position="top"
-                fill="#FEF3C7"
-                fontSize={10.5}
-                fontWeight={800}
+                dataKey="finisher"
+                content={(props: any) =>
+                  renderComparisonBarLabel(props, '#FEF3C7', finisherDimmed, unitSuffix)
+                }
               />
             </Bar>
           </BarChart>
@@ -1122,6 +942,27 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
     breederMetrics,
     finisherMetrics,
   }) => {
+    const ncComparisonData = useMemo<ComparisonBarPoint[]>(
+      () => [
+        { category: 'CR', breeder: breederMetrics.ncCR, finisher: finisherMetrics.ncCR },
+        { category: 'MA', breeder: breederMetrics.ncMA, finisher: finisherMetrics.ncMA },
+        { category: 'Mi', breeder: breederMetrics.ncMi, finisher: finisherMetrics.ncMi },
+      ],
+      [breederMetrics, finisherMetrics]
+    );
+
+    const replyComparisonData = useMemo<ComparisonBarPoint[]>(
+      () => [
+        { category: 'CR', breeder: breederMetrics.replyCR, finisher: finisherMetrics.replyCR },
+        { category: 'MA', breeder: breederMetrics.replyMA, finisher: finisherMetrics.replyMA },
+        { category: 'Mi', breeder: breederMetrics.replyMi, finisher: finisherMetrics.replyMi },
+      ],
+      [breederMetrics, finisherMetrics]
+    );
+
+    const breederTotalNc = breederMetrics.ncCR + breederMetrics.ncMA + breederMetrics.ncMi;
+    const finisherTotalNc = finisherMetrics.ncCR + finisherMetrics.ncMA + finisherMetrics.ncMi;
+
     return (
       <section
         className={`w-full cobalt-card rounded-3xl p-5 text-white flex flex-col justify-between relative ${
@@ -1134,42 +975,73 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
             <p className="text-xs text-blue-100/85 mt-0.5">{t.w4Sub}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-blue-50 shrink-0">
-            <span className="inline-flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-blue-50 shrink-0">
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-xl bg-white/12 border px-2 py-1 transition-opacity ${
+                farmGroup === 'breeder'
+                  ? 'border-cyan-300/85 bg-white/20'
+                  : farmGroup === 'finisher'
+                  ? 'border-white/15 opacity-60'
+                  : 'border-white/20'
+              }`}
+            >
               <span className="w-2.5 h-2.5 rounded-sm bg-cyan-300 inline-block shrink-0" />
-              <span>{t.w4NcCountSeries}</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5">
+              <span>{t.w4BreederShort}</span>
+              <span className="font-mono-num text-[10px] text-cyan-100/90">
+                ({breederMetrics.auditedFarms} {farmsUnit} · {breederMetrics.avgScoreBefore}
+                {breederMetrics.avgScoreAfter > 0 ? `→${breederMetrics.avgScoreAfter}` : ''})
+              </span>
+            </div>
+
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-xl bg-white/12 border px-2 py-1 transition-opacity ${
+                farmGroup === 'finisher'
+                  ? 'border-amber-300/85 bg-white/20'
+                  : farmGroup === 'breeder'
+                  ? 'border-white/15 opacity-60'
+                  : 'border-white/20'
+              }`}
+            >
               <span className="w-2.5 h-2.5 rounded-sm bg-amber-300 inline-block shrink-0" />
-              <span>{t.w4ReplyDaysSeries}</span>
-            </span>
+              <span>{t.w4FinisherShort}</span>
+              <span className="font-mono-num text-[10px] text-amber-100/90">
+                ({finisherMetrics.auditedFarms} {farmsUnit} · {finisherMetrics.avgScoreBefore}
+                {finisherMetrics.avgScoreAfter > 0 ? `→${finisherMetrics.avgScoreAfter}` : ''})
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* 2 Clear Side-by-Side Bar Chart Regions: Breeder (Sheet 3) & Finisher (Sheet 4) */}
+        {/* Panel 1: NC Count (Breeder vs Finisher) | Panel 2: Reply Time (Breeder vs Finisher) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-w-0">
-          <GroupBarPanel
-            title={t.w4BreederFull}
-            metrics={breederMetrics}
-            isHighlighted={farmGroup === 'breeder'}
-            isDimmed={farmGroup === 'finisher'}
+          <MetricComparisonPanel
+            title={t.w4NcPanelTitle}
+            subtitle={`${t.w4BreederShort} vs ${t.w4FinisherShort} · CR / MA / Mi`}
+            badgeText={`${breederTotalNc} vs ${finisherTotalNc}`}
+            data={ncComparisonData}
+            unitSuffix=""
+            tooltipUnit={` ${t.w5NcUnit}`}
+            yDomainMin={12}
+            farmGroup={farmGroup}
             isChartAnimActive={isChartAnimActive}
             t={t}
-            farmsUnit={farmsUnit}
-            ncGradId="breederNcGrad"
-            dayGradId="breederDayGrad"
+            breederGradId="w4NcBreederGrad"
+            finisherGradId="w4NcFinisherGrad"
           />
 
-          <GroupBarPanel
-            title={t.w4FinisherFull}
-            metrics={finisherMetrics}
-            isHighlighted={farmGroup === 'finisher'}
-            isDimmed={farmGroup === 'breeder'}
+          <MetricComparisonPanel
+            title={t.w4ReplyPanelTitle}
+            subtitle={`${t.w4BreederShort} vs ${t.w4FinisherShort} · CR / MA / Mi (${t.priorityModal.daysUnit})`}
+            badgeText={t.priorityModal.daysUnit}
+            data={replyComparisonData}
+            unitSuffix=""
+            tooltipUnit={t.dayShort}
+            yDomainMin={8}
+            farmGroup={farmGroup}
             isChartAnimActive={isChartAnimActive}
             t={t}
-            farmsUnit={farmsUnit}
-            ncGradId="finisherNcGrad"
-            dayGradId="finisherDayGrad"
+            breederGradId="w4ReplyBreederGrad"
+            finisherGradId="w4ReplyFinisherGrad"
           />
         </div>
       </section>
@@ -1928,7 +1800,6 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   const shellT = TRANSLATIONS[lang].shell;
   const farmsUnit = shellT.farmsUnit;
   const clauseTitles = CLAUSE_TITLES_I18N[lang];
-  const categoryLabels = CATEGORY_LABELS_I18N[lang];
 
   // Enable Recharts draw animation only on initial load, then disable permanently for 60fps resize
   const [isChartAnimActive, setIsChartAnimActive] = useState(true);
@@ -1994,7 +1865,6 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   );
 
   // Stable callbacks so React.memo widgets skip re-renders when other cards hover
-  const handleNavAnnualPlan = useCallback(() => onNavigateTab('annual-plan'), [onNavigateTab]);
   const handleNavIqa = useCallback(() => onNavigateTab('iqa-car'), [onNavigateTab]);
   const handleNavClauses = useCallback(() => onNavigateTab('clauses'), [onNavigateTab]);
   const handleNavGcnValid = useCallback(() => onNavigateTab('gcn', 'validOver1Yr'), [onNavigateTab]);
@@ -2012,10 +1882,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [onUpdateFilter]
   );
 
-  const row1Key: 'default' | 'w1' | 'w2' | 'w3' =
-    hoveredWidget === 'w1' || hoveredWidget === 'w2' || hoveredWidget === 'w3'
-      ? hoveredWidget
-      : 'default';
+  const row1Key: 'default' | 'w2' | 'w3' =
+    hoveredWidget === 'w2' || hoveredWidget === 'w3' ? hoveredWidget : 'default';
   const row2Key: 'default' | 'w4' | 'w5' | 'w6' =
     hoveredWidget === 'w4' || hoveredWidget === 'w5' || hoveredWidget === 'w6'
       ? hoveredWidget
@@ -2171,39 +2039,16 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [data.clauses, clauseTitles, t.w5ClausePrefix]
   );
 
-  const planCompletionPct =
-    data.totalPlanCount > 0 ? Math.round((data.totalActualCount / data.totalPlanCount) * 100) : 0;
-
   return (
     <div className="space-y-4">
       {/* =================================================================
-          ROW 1 (3 WIDGETS): Annual Plan | IQA Before/After | Quick Control & Calendar
+          ROW 1 (2 BALANCED WIDGETS): IQA Before/After | Quick Control & Calendar
       ================================================================== */}
-      <div className="elastic-row">
-        <div
-          onMouseEnter={() => handleCardEnter('w1')}
-          onMouseLeave={() => handleCardLeave('w1')}
-          style={{ '--elastic-flex': row1Weights[0] } as React.CSSProperties}
-          className="elastic-card flex min-w-0"
-        >
-          <Widget1AnnualPlan
-            isExpanded={hoveredWidget === 'w1'}
-            isChartAnimActive={isChartAnimActive}
-            t={t}
-            categoryLabels={categoryLabels}
-            monthlyPlanVsActual={data.monthlyPlanVsActual}
-            categoryProgress={data.categoryProgress}
-            totalPlanCount={data.totalPlanCount}
-            totalActualCount={data.totalActualCount}
-            planCompletionPct={planCompletionPct}
-            onNavigateAnnualPlan={handleNavAnnualPlan}
-          />
-        </div>
-
+      <div className="elastic-row elastic-row-2">
         <div
           onMouseEnter={() => handleCardEnter('w2')}
           onMouseLeave={() => handleCardLeave('w2')}
-          style={{ '--elastic-flex': row1Weights[1] } as React.CSSProperties}
+          style={{ '--elastic-flex': row1Weights[0] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
           <Widget2IqaBeforeAfter
@@ -2224,7 +2069,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         <div
           onMouseEnter={() => handleCardEnter('w3')}
           onMouseLeave={() => handleCardLeave('w3')}
-          style={{ '--elastic-flex': row1Weights[2] } as React.CSSProperties}
+          style={{ '--elastic-flex': row1Weights[1] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
           <Widget3QuickCalendar
