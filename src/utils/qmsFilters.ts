@@ -107,11 +107,12 @@ export function parseLocalDate(str: string | null | undefined): Date | null {
 
 export function getWeek2027DateRange(weekNum: number): { start: Date; end: Date } {
   const safeWeek = Math.max(1, Math.min(52, Math.floor(weekNum)));
-  const start = new Date(2027, 0, 1 + (safeWeek - 1) * 7, 0, 0, 0, 0);
+  // Week 1 starts on January 4, 2027 (Jan 4 to Jan 10)
+  const start = new Date(2027, 0, 4 + (safeWeek - 1) * 7, 0, 0, 0, 0);
   const end =
     safeWeek === 52
       ? new Date(2027, 11, 31, 23, 59, 59, 999)
-      : new Date(2027, 0, 1 + safeWeek * 7 - 1, 23, 59, 59, 999);
+      : new Date(2027, 0, 4 + safeWeek * 7 - 1, 23, 59, 59, 999);
   return { start, end };
 }
 
@@ -133,7 +134,14 @@ export function farmMatchesTimeFilter(farm: FarmAuditRecord, filters: GlobalFilt
   if (!hasActiveTimeFilter(filters)) return true;
 
   const candidateDates = [parseLocalDate(farm.auditDate), parseLocalDate(farm.reportSentDate)].filter(
-    (d): d is Date => d !== null
+    (d): d is Date => {
+      if (d === null) return false;
+      // Ignore dates on Jan 1, 2, or 3 of 2027
+      if (d.getFullYear() === 2027 && d.getMonth() === 0 && d.getDate() <= 3) {
+        return false;
+      }
+      return true;
+    }
   );
 
   if (candidateDates.length === 0) return false;
