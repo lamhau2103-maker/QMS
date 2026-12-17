@@ -43,6 +43,7 @@ import {
 } from '../types/qms';
 import {
   CLAUSE_TITLES_I18N,
+  GCN_STATUS_LABELS_I18N,
   Language,
   TRANSLATIONS,
 } from '../i18n/translations';
@@ -101,6 +102,36 @@ interface CalendarHighlightItem {
   day: number;
   label: string;
   type: 'car' | 'gcn';
+}
+
+interface CalendarDayFarmDetail {
+  id: string;
+  day: number;
+  farmName: string;
+  farmType: string;
+  region: string;
+  type: 'car' | 'gcn';
+  dateStr: string | null;
+  statusTier: 'overdue' | 'expiring' | 'pending' | 'ok';
+  grade?: string;
+  scoreBefore?: number;
+  scoreAfter?: number;
+  ncTotal?: number;
+  ncCR?: number;
+  ncMA?: number;
+  ncMi?: number;
+  hasRepliedCar?: boolean;
+  replyDaysSummary?: string;
+  atdbStatus?: string;
+  atdbExpiredDate?: string | null;
+  atdbDaysLeft?: number | null;
+  attpStatus?: string;
+  attpExpiredDate?: string | null;
+  attpDaysLeft?: number | null;
+  updateStatus?: string;
+  linkedAlerts: PriorityAlertItem[];
+  targetTab: 'iqa-car' | 'gcn';
+  targetGcnStatus?: GcnStatusFilter;
 }
 
 interface ClauseChartItem {
@@ -402,6 +433,7 @@ interface Widget3Props {
   priorityAlerts: PriorityAlertsSummary;
   onChangeWeekFilter: (val: 'all' | number) => void;
   onOpenPriorityModal: () => void;
+  onSelectCalendarDay: (day: number) => void;
 }
 
 const CALENDAR_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
@@ -419,6 +451,7 @@ const Widget3QuickCalendar = memo<Widget3Props>(
     priorityAlerts,
     onChangeWeekFilter,
     onOpenPriorityModal,
+    onSelectCalendarDay,
   }) => {
     const weekOpts = useMemo(
       () =>
@@ -475,17 +508,29 @@ const Widget3QuickCalendar = memo<Widget3Props>(
           <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-mono-num">
             {CALENDAR_DAYS.map((day) => {
               const eventType = highlightDaySet.get(day);
+              const tooltipLabel =
+                calendarHighlights.find((e) => e.day === day)?.label || `${day}/01/2027`;
+              if (eventType === 'car' || eventType === 'gcn') {
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => onSelectCalendarDay(day)}
+                    title={tooltipLabel}
+                    aria-label={tooltipLabel}
+                    className={`h-6 rounded-lg flex items-center justify-center font-bold text-white shadow-sm cursor-pointer transition-all hover:scale-105 hover:brightness-110 active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-300 ${
+                      eventType === 'car' ? 'bg-blue-600' : 'bg-amber-500'
+                    }`}
+                  >
+                    {day}
+                  </button>
+                );
+              }
               return (
                 <div
                   key={day}
-                  title={calendarHighlights.find((e) => e.day === day)?.label || `${day}/01/2027`}
-                  className={`h-6 rounded-lg flex items-center justify-center transition-colors ${
-                    eventType === 'car'
-                      ? 'bg-blue-600 text-white font-bold shadow-sm'
-                      : eventType === 'gcn'
-                      ? 'bg-amber-500 text-white font-bold shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-200/60'
-                  }`}
+                  title={tooltipLabel}
+                  className="h-6 rounded-lg flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-200/60"
                 >
                   {day}
                 </div>
@@ -727,6 +772,293 @@ const PriorityAlertsModal: React.FC<PriorityAlertsModalProps> = ({
                         ? 'bg-red-600 hover:bg-red-700 text-white'
                         : 'bg-amber-500 hover:bg-amber-600 text-white'
                     }`}
+                  >
+                    <span>{item.targetTab === 'gcn' ? m.openGcnBtn : m.openCarBtn}</span>
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface CalendarDayAlertModalProps {
+  day: number | null;
+  items: CalendarDayFarmDetail[];
+  lang: Language;
+  t: (typeof TRANSLATIONS)[Language]['overview'];
+  farmsUnit: string;
+  onClose: () => void;
+  onNavigateItem: (tab: 'iqa-car' | 'gcn', gcnStatus?: GcnStatusFilter) => void;
+}
+
+const CalendarDayAlertModal: React.FC<CalendarDayAlertModalProps> = ({
+  day,
+  items,
+  lang,
+  t,
+  farmsUnit,
+  onClose,
+  onNavigateItem,
+}) => {
+  const m = t.priorityModal;
+  const cm = t.calendarDayModal;
+  const gcnStatusLabels = GCN_STATUS_LABELS_I18N[lang];
+
+  useEffect(() => {
+    if (day === null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [day, onClose]);
+
+  if (day === null) return null;
+
+  const formattedDay = `${String(day).padStart(2, '0')}/01/2027`;
+
+  const getCategoryLabel = (cat: PriorityAlertCategory) => {
+    if (cat === 'ATDB') return m.catAtdb;
+    if (cat === 'ATTP') return m.catAttp;
+    if (cat === 'OUTDATED_6M') return m.catOutdated6m;
+    return m.catCarLog;
+  };
+
+  const translateGcnStatus = (status?: string) => {
+    if (!status) return m.notAvailable;
+    return gcnStatusLabels[status] || status;
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${cm.titlePrefix} ${formattedDay}`}
+    >
+      <div
+        className="w-full max-w-2xl rounded-3xl bg-white/92 backdrop-blur-xl border border-white/85 shadow-2xl overflow-hidden flex flex-col max-h-[86vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="cobalt-card px-5 py-4 text-white flex items-start justify-between gap-3 shrink-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 mt-0.5">
+              <CalendarIcon className="w-5 h-5 text-cyan-200" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-display text-base sm:text-lg font-extrabold text-white truncate">
+                {cm.titlePrefix} {formattedDay}
+              </h3>
+              <p className="text-xs text-blue-100/90 mt-0.5">
+                {cm.subSuffix} · <span className="font-mono-num font-bold">{items.length}</span>{' '}
+                {farmsUnit}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={m.closeBtn}
+            className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+          {items.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-500">{cm.empty}</div>
+          ) : (
+            items.map((item) => {
+              const isOverdue = item.statusTier === 'overdue';
+              const isExpiring = item.statusTier === 'expiring';
+              const isPending = item.statusTier === 'pending';
+
+              const cardStyle = isOverdue
+                ? 'bg-red-50/90 border-red-200 hover:border-red-300'
+                : isExpiring || isPending
+                ? 'bg-amber-50/90 border-amber-200 hover:border-amber-300'
+                : 'bg-emerald-50/75 border-emerald-200 hover:border-emerald-300';
+
+              const badgeStyle = isOverdue
+                ? 'bg-red-600'
+                : isExpiring || isPending
+                ? 'bg-amber-500'
+                : 'bg-emerald-600';
+
+              const badgeLabel = isOverdue
+                ? cm.badgeOverdue
+                : isExpiring
+                ? cm.badgeExpiring
+                : isPending
+                ? cm.badgePendingCar
+                : cm.badgeOk;
+
+              const btnStyle = isOverdue
+                ? 'bg-red-600 hover:bg-red-700 text-white'
+                : isExpiring || isPending
+                ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                : 'bg-blue-600 hover:bg-blue-700 text-white';
+
+              return (
+                <div
+                  key={item.id}
+                  className={`rounded-2xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all ${cardStyle}`}
+                >
+                  <div className="min-w-0 space-y-1.5 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-[10.5px] font-extrabold tracking-wide text-white shadow-xs ${badgeStyle}`}
+                      >
+                        {badgeLabel}
+                      </span>
+
+                      <span
+                        className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border ${
+                          item.type === 'car'
+                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : 'bg-amber-100/80 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {item.type === 'car' ? cm.carTag : cm.gcnTag}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-display text-sm font-extrabold text-slate-900">
+                        {item.farmName}
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-500">
+                        {item.farmType} · {item.region}
+                      </span>
+                    </div>
+
+                    {item.type === 'car' ? (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-700">
+                        {item.grade && (
+                          <span>
+                            Grade:{' '}
+                            <strong className="font-mono-num text-slate-900">{item.grade}</strong>
+                          </span>
+                        )}
+                        {typeof item.scoreBefore === 'number' && (
+                          <span>
+                            {cm.scoreLabel}:{' '}
+                            <strong className="font-mono-num text-blue-700">
+                              {item.scoreBefore}
+                              {item.scoreAfter && item.scoreAfter > 0 ? ` → ${item.scoreAfter}` : ''}
+                            </strong>
+                          </span>
+                        )}
+                        {typeof item.ncTotal === 'number' && (
+                          <span>
+                            {cm.ncLabel}:{' '}
+                            <strong className="font-mono-num text-rose-700">
+                              {item.ncTotal}
+                            </strong>{' '}
+                            <span className="text-slate-500 font-mono-num">
+                              (CR {item.ncCR ?? 0} / MA {item.ncMA ?? 0} / Mi {item.ncMi ?? 0})
+                            </span>
+                          </span>
+                        )}
+                        <span>
+                          {cm.reportSentLabel}:{' '}
+                          <strong className="font-mono-num text-slate-800">
+                            {formatPriorityDate(item.dateStr) || m.notAvailable}
+                          </strong>
+                        </span>
+                        <span>
+                          {cm.carReplyLabel}:{' '}
+                          <strong
+                            className={
+                              item.hasRepliedCar ? 'text-emerald-700' : 'text-amber-700'
+                            }
+                          >
+                            {item.hasRepliedCar
+                              ? `${cm.respondedPrefix}${
+                                  item.replyDaysSummary ? ` (${item.replyDaysSummary})` : ''
+                                }`
+                              : cm.waitingCarReply}
+                          </strong>
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-700">
+                        <span>
+                          {cm.atdbLabel}:{' '}
+                          <strong className="text-slate-900">
+                            {translateGcnStatus(item.atdbStatus)}
+                          </strong>
+                          {item.atdbExpiredDate ? (
+                            <span className="font-mono-num text-slate-500">
+                              {' '}
+                              ({formatPriorityDate(item.atdbExpiredDate)})
+                            </span>
+                          ) : null}
+                        </span>
+                        {item.attpStatus && (
+                          <span>
+                            {cm.attpLabel}:{' '}
+                            <strong className="text-slate-900">
+                              {translateGcnStatus(item.attpStatus)}
+                            </strong>
+                            {item.attpExpiredDate ? (
+                              <span className="font-mono-num text-slate-500">
+                                {' '}
+                                ({formatPriorityDate(item.attpExpiredDate)})
+                              </span>
+                            ) : null}
+                          </span>
+                        )}
+                        {item.updateStatus && (
+                          <span>
+                            {cm.updateStatusLabel}:{' '}
+                            <strong className="text-slate-900">
+                              {translateGcnStatus(item.updateStatus)}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {item.linkedAlerts.length > 0 && (
+                      <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                          {cm.priorityWarningLabel}:
+                        </span>
+                        {item.linkedAlerts.map((al) => {
+                          const alOverdue = al.severity === 'overdue';
+                          const absD = Math.abs(al.daysDelta);
+                          return (
+                            <span
+                              key={al.id}
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold font-mono-num ${
+                                alOverdue
+                                  ? 'bg-red-100 text-red-800 border border-red-200'
+                                  : 'bg-amber-100 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {getCategoryLabel(al.category)} ·{' '}
+                              {alOverdue
+                                ? `${m.overduePrefix} ${absD} ${m.daysUnit}`
+                                : `${m.remainingPrefix} ${absD} ${m.daysUnit}`}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigateItem(item.targetTab, item.targetGcnStatus)}
+                    className={`shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer whitespace-nowrap ${btnStyle}`}
                   >
                     <span>{item.targetTab === 'gcn' ? m.openGcnBtn : m.openCarBtn}</span>
                   </button>
@@ -1804,6 +2136,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   // Enable Recharts draw animation only on initial load, then disable permanently for 60fps resize
   const [isChartAnimActive, setIsChartAnimActive] = useState(true);
   const [priorityModalOpen, setPriorityModalOpen] = useState(false);
+  const [selectedCalendarDay, setSelectedCalendarDay] = useState<number | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -2013,6 +2346,20 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     return events.slice(0, 6);
   }, [data.filteredAllFarms, data.filteredGcnRecords, lang]);
 
+  const handleSelectCalendarDay = useCallback((day: number) => setSelectedCalendarDay(day), []);
+  const handleCloseCalendarDayModal = useCallback(() => setSelectedCalendarDay(null), []);
+  const handleNavigateCalendarDayItem = useCallback(
+    (tab: 'iqa-car' | 'gcn', gcnStatus?: GcnStatusFilter) => {
+      setSelectedCalendarDay(null);
+      if (tab === 'gcn') {
+        onNavigateTab('gcn', gcnStatus || 'all');
+      } else {
+        onNavigateTab('iqa-car');
+      }
+    },
+    [onNavigateTab]
+  );
+
   const highlightDaySet = useMemo(() => {
     const map = new Map<number, 'car' | 'gcn'>();
     calendarHighlights.forEach((e) => {
@@ -2020,6 +2367,170 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     });
     return map;
   }, [calendarHighlights]);
+
+  const calendarDayDetailsMap = useMemo(() => {
+    const map = new Map<number, CalendarDayFarmDetail[]>();
+    const alertsByFarm = new Map<string, PriorityAlertItem[]>();
+    data.priorityAlerts.items.forEach((al) => {
+      const key = al.farmName.trim().toLowerCase();
+      const existing = alertsByFarm.get(key) || [];
+      existing.push(al);
+      alertsByFarm.set(key, existing);
+    });
+
+    const addToDay = (day: number, detail: CalendarDayFarmDetail) => {
+      if (!highlightDaySet.has(day)) return;
+      const list = map.get(day) || [];
+      list.push(detail);
+      map.set(day, list);
+    };
+
+    data.filteredAllFarms.forEach((f, idx) => {
+      if (!f.reportSentDate) return;
+      const d = new Date(f.reportSentDate);
+      if (Number.isNaN(d.getTime())) return;
+      const day = d.getDate();
+      const linkedAlerts = alertsByFarm.get(f.farmName.trim().toLowerCase()) || [];
+      const hasRepliedCar =
+        (f.replyDaysCR || 0) > 0 || (f.replyDaysMA || 0) > 0 || (f.replyDaysMi || 0) > 0;
+      const statusTier: CalendarDayFarmDetail['statusTier'] = linkedAlerts.some(
+        (a) => a.severity === 'overdue'
+      )
+        ? 'overdue'
+        : linkedAlerts.some((a) => a.severity === 'expiring')
+        ? 'expiring'
+        : !hasRepliedCar
+        ? 'pending'
+        : 'ok';
+      const replyParts = [
+        f.replyDaysCR > 0 ? `CR ${f.replyDaysCR}${t.dayShort}` : '',
+        f.replyDaysMA > 0 ? `MA ${f.replyDaysMA}${t.dayShort}` : '',
+        f.replyDaysMi > 0 ? `Mi ${f.replyDaysMi}${t.dayShort}` : '',
+      ].filter(Boolean);
+
+      addToDay(day, {
+        id: `cal-car-${f.farmName}-${idx}`,
+        day,
+        farmName: f.farmName,
+        farmType: f.farmType,
+        region: f.region || 'South',
+        type: 'car',
+        dateStr: f.reportSentDate,
+        statusTier,
+        grade: f.grade,
+        scoreBefore: f.scoreBefore,
+        scoreAfter: f.scoreAfter,
+        ncTotal: f.nc.total,
+        ncCR: f.nc.CR,
+        ncMA: f.nc.MA,
+        ncMi: f.nc.Mi,
+        hasRepliedCar,
+        replyDaysSummary: replyParts.join(' · '),
+        linkedAlerts,
+        targetTab: 'iqa-car',
+      });
+    });
+
+    data.filteredGcnRecords.forEach((g, idx) => {
+      const exp = g.atdb?.expiredDate || g.attp?.expiredDate;
+      if (!exp || g.atdb?.daysLeft === null || g.atdb.daysLeft >= 365) return;
+      const d = new Date(exp);
+      if (Number.isNaN(d.getTime())) return;
+      const day = d.getDate();
+      const linkedAlerts = alertsByFarm.get(g.farmName.trim().toLowerCase()) || [];
+      const atdbLeft = g.atdb?.daysLeft ?? null;
+      const attpLeft = g.attp?.daysLeft ?? null;
+      const minLeft = [atdbLeft, attpLeft]
+        .filter((v): v is number => v !== null)
+        .sort((a, b) => a - b)[0];
+
+      const statusTier: CalendarDayFarmDetail['statusTier'] =
+        linkedAlerts.some((a) => a.severity === 'overdue') ||
+        (minLeft !== undefined && minLeft < 0)
+          ? 'overdue'
+          : linkedAlerts.some((a) => a.severity === 'expiring') ||
+            (minLeft !== undefined && minLeft < 180)
+          ? 'expiring'
+          : 'ok';
+
+      const targetGcnStatus: GcnStatusFilter =
+        minLeft !== undefined && minLeft < 0
+          ? 'expiredCount'
+          : minLeft !== undefined && minLeft < 180
+          ? 'expiringUnder6m'
+          : 'expiring6to12m';
+
+      addToDay(day, {
+        id: `cal-gcn-${g.farmName}-${idx}`,
+        day,
+        farmName: g.farmName,
+        farmType: g.farmType,
+        region: g.region || 'South',
+        type: 'gcn',
+        dateStr: exp,
+        statusTier,
+        atdbStatus: g.atdb?.status,
+        atdbExpiredDate: g.atdb?.expiredDate,
+        atdbDaysLeft: atdbLeft,
+        attpStatus: g.attp?.status,
+        attpExpiredDate: g.attp?.expiredDate,
+        attpDaysLeft: attpLeft,
+        updateStatus: g.updateStatus,
+        linkedAlerts,
+        targetTab: 'gcn',
+        targetGcnStatus,
+      });
+    });
+
+    // Fallback in case highlightDaySet came from fallback events when dataset dates were empty
+    calendarHighlights.forEach((ev, idx) => {
+      const existing = map.get(ev.day);
+      if (existing && existing.length > 0) return;
+      addToDay(ev.day, {
+        id: `cal-fallback-${ev.day}-${idx}`,
+        day: ev.day,
+        farmName: ev.label,
+        farmType: ev.type === 'car' ? t.w4BreederFull : t.w9Sub,
+        region: 'South',
+        type: ev.type,
+        dateStr: `2027-01-${String(ev.day).padStart(2, '0')}`,
+        statusTier: ev.type === 'gcn' ? 'expiring' : 'pending',
+        linkedAlerts: [],
+        targetTab: ev.type === 'gcn' ? 'gcn' : 'iqa-car',
+        targetGcnStatus: ev.type === 'gcn' ? 'expiringUnder6m' : undefined,
+      });
+    });
+
+    const tierRank: Record<CalendarDayFarmDetail['statusTier'], number> = {
+      overdue: 0,
+      expiring: 1,
+      pending: 2,
+      ok: 3,
+    };
+
+    map.forEach((list, day) => {
+      list.sort(
+        (a, b) => tierRank[a.statusTier] - tierRank[b.statusTier] || a.farmName.localeCompare(b.farmName)
+      );
+      map.set(day, list);
+    });
+
+    return map;
+  }, [
+    calendarHighlights,
+    data.filteredAllFarms,
+    data.filteredGcnRecords,
+    data.priorityAlerts.items,
+    highlightDaySet,
+    t.dayShort,
+    t.w4BreederFull,
+    t.w9Sub,
+  ]);
+
+  const selectedDayItems = useMemo(
+    () => (selectedCalendarDay !== null ? calendarDayDetailsMap.get(selectedCalendarDay) || [] : []),
+    [calendarDayDetailsMap, selectedCalendarDay]
+  );
 
   const localizedBeforeAfterSeries = useMemo(
     () =>
@@ -2084,6 +2595,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             priorityAlerts={data.priorityAlerts}
             onChangeWeekFilter={handleChangeWeekFilter}
             onOpenPriorityModal={handleOpenPriorityModal}
+            onSelectCalendarDay={handleSelectCalendarDay}
           />
         </div>
       </div>
@@ -2201,6 +2713,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         farmsUnit={farmsUnit}
         priorityAlerts={data.priorityAlerts}
         onNavigateItem={handleNavigatePriorityItem}
+      />
+
+      {/* Calendar Colored Day Farm Status & Alert Modal */}
+      <CalendarDayAlertModal
+        day={selectedCalendarDay}
+        items={selectedDayItems}
+        lang={lang}
+        t={t}
+        farmsUnit={farmsUnit}
+        onClose={handleCloseCalendarDayModal}
+        onNavigateItem={handleNavigateCalendarDayItem}
       />
     </div>
   );
