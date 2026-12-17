@@ -32,7 +32,7 @@ export const IqaCarView: React.FC<IqaCarViewProps> = ({
 
   const filteredFarms = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return data.filteredAllFarms.filter((f) => {
+    const list = data.filteredAllFarms.filter((f) => {
       if (gradeFilter !== 'all' && (f.grade || '').trim().toUpperCase() !== gradeFilter) return false;
       if (modeFilter !== 'all' && f.auditMode !== modeFilter) return false;
       const hasResponded =
@@ -44,6 +44,21 @@ export const IqaCarView: React.FC<IqaCarViewProps> = ({
       }
       return true;
     });
+
+    // Sort: Responded (has reportSentDate or reply days) first, pending/waiting reply last
+    list.sort((a, b) => {
+      const aResponded = Boolean(a.reportSentDate || a.replyDaysCR > 0 || a.replyDaysMA > 0 || a.replyDaysMi > 0);
+      const bResponded = Boolean(b.reportSentDate || b.replyDaysCR > 0 || b.replyDaysMA > 0 || b.replyDaysMi > 0);
+      if (aResponded !== bResponded) {
+        return aResponded ? -1 : 1;
+      }
+      if (a.reportSentDate && b.reportSentDate) {
+        return a.reportSentDate.localeCompare(b.reportSentDate);
+      }
+      return a.seq - b.seq;
+    });
+
+    return list;
   }, [data.filteredAllFarms, gradeFilter, modeFilter, carFilter, search]);
 
   const gradeBadgeStyle = (grade: string) => {
