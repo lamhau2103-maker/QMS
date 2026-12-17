@@ -1085,6 +1085,10 @@ interface MetricComparisonPanelProps {
   t: (typeof TRANSLATIONS)[Language]['overview'];
   breederGradId: string;
   finisherGradId: string;
+  breederStartColor: string;
+  breederEndColor: string;
+  finisherStartColor: string;
+  finisherEndColor: string;
 }
 
 const renderComparisonBarLabel = (
@@ -1130,6 +1134,10 @@ const MetricComparisonPanel: React.FC<MetricComparisonPanelProps> = ({
   t,
   breederGradId,
   finisherGradId,
+  breederStartColor,
+  breederEndColor,
+  finisherStartColor,
+  finisherEndColor,
 }) => {
   const breederDimmed = farmGroup === 'finisher';
   const finisherDimmed = farmGroup === 'breeder';
@@ -1159,12 +1167,12 @@ const MetricComparisonPanel: React.FC<MetricComparisonPanelProps> = ({
           >
             <defs>
               <linearGradient id={breederGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#67E8F9" />
-                <stop offset="100%" stopColor="#0EA5E9" />
+                <stop offset="0%" stopColor={breederStartColor} />
+                <stop offset="100%" stopColor={breederEndColor} />
               </linearGradient>
               <linearGradient id={finisherGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#FDE68A" />
-                <stop offset="100%" stopColor="#F59E0B" />
+                <stop offset="0%" stopColor={finisherStartColor} />
+                <stop offset="100%" stopColor={finisherEndColor} />
               </linearGradient>
             </defs>
 
@@ -1359,6 +1367,10 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
             t={t}
             breederGradId="w4NcBreederGrad"
             finisherGradId="w4NcFinisherGrad"
+            breederStartColor="#67E8F9"
+            breederEndColor="#0EA5E9"
+            finisherStartColor="#FDE68A"
+            finisherEndColor="#F59E0B"
           />
 
           <MetricComparisonPanel
@@ -1374,6 +1386,10 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
             t={t}
             breederGradId="w4ReplyBreederGrad"
             finisherGradId="w4ReplyFinisherGrad"
+            breederStartColor="#34D399"
+            breederEndColor="#059669"
+            finisherStartColor="#F472B6"
+            finisherEndColor="#DB2777"
           />
         </div>
       </section>
