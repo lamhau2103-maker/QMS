@@ -203,7 +203,7 @@ export const IqaCarView: React.FC<IqaCarViewProps> = ({
                       className="hover:bg-blue-50/45 transition-colors"
                     >
                       <td className="py-3 px-3 text-center font-mono-num text-slate-400 font-semibold">
-                        {farm.seq}
+                        {idx + 1}
                       </td>
                       <td className="py-3 px-3">
                         <button
