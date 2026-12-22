@@ -152,9 +152,18 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
   );
 
   const activeFarms = useMemo(() => {
-    if (sourceFilter === 'preStocking') return data.preStockingFarms;
-    if (sourceFilter === 'newIntake') return data.newIntakeFarms;
-    return allFarmsCombined;
+    const list =
+      sourceFilter === 'preStocking'
+        ? data.preStockingFarms
+        : sourceFilter === 'newIntake'
+        ? data.newIntakeFarms
+        : allFarmsCombined;
+    return [...list].sort((a, b) => {
+      const da = a.auditDate ? parseLocalDate(a.auditDate)?.getTime() ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY;
+      const db = b.auditDate ? parseLocalDate(b.auditDate)?.getTime() ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY;
+      if (da !== db) return da - db;
+      return a.farmName.localeCompare(b.farmName, 'vi');
+    });
   }, [sourceFilter, data.preStockingFarms, data.newIntakeFarms, allFarmsCombined]);
 
   const activeKpi = useMemo<OutsourcedFarmGroupKpi>(() => {
@@ -176,22 +185,29 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
 
   const scoreDelta = Number((activeKpi.avgScoreAfter - activeKpi.avgScoreBefore).toFixed(1));
 
+  const formatChartFarmLabel = (farm: OutsourcedFarmRecord, maxLen = 22) => {
+    const base = shortenFarmLabel(farm.farmName, maxLen);
+    if (sourceFilter !== 'all') return base;
+    const tag = farm.sourceGroup === 'preStocking' ? t.sourceBadgePre : t.sourceBadgeNew;
+    return `${base} (${tag})`;
+  };
+
   const scoreChartData = useMemo(
     () =>
       activeFarms.map((f) => ({
-        shortName: shortenFarmLabel(f.farmName, 12),
-        fullName: f.farmName,
+        shortName: formatChartFarmLabel(f, 20),
+        fullName: `${f.farmName} (${formatDisplayDate(f.auditDate)})`,
         before: f.scoreBefore,
         after: f.scoreAfter,
       })),
-    [activeFarms]
+    [activeFarms, sourceFilter, t.sourceBadgePre, t.sourceBadgeNew]
   );
 
   const ncChartData = useMemo(
     () =>
       activeFarms.map((f) => ({
-        shortName: shortenFarmLabel(f.farmName, 12),
-        fullName: f.farmName,
+        shortName: formatChartFarmLabel(f, 20),
+        fullName: `${f.farmName} (${formatDisplayDate(f.auditDate)})`,
         CR: f.nc.CR,
         MA: f.nc.MA,
         Mi: f.nc.Mi,
@@ -201,22 +217,22 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
         c4: f.clauses[3],
         c5: f.clauses[4],
       })),
-    [activeFarms]
+    [activeFarms, sourceFilter, t.sourceBadgePre, t.sourceBadgeNew]
   );
 
   const replyChartData = useMemo(
     () =>
       activeFarms.map((f) => ({
-        shortName: shortenFarmLabel(f.farmName, 14),
-        fullName: f.farmName,
+        shortName: formatChartFarmLabel(f, 26),
+        fullName: `${f.farmName} (${formatDisplayDate(f.auditDate)})`,
         reportDays: f.reportDays,
         replyDaysMA: f.replyDaysMA,
         replyDaysMi: f.replyDaysMi,
       })),
-    [activeFarms]
+    [activeFarms, sourceFilter, t.sourceBadgePre, t.sourceBadgeNew]
   );
 
-  const replyChartHeight = Math.max(240, replyChartData.length * 38);
+  const replyChartHeight = Math.max(280, replyChartData.length * 48);
 
   const filterCounts = {
     all: allFarmsCombined.length,
@@ -374,23 +390,24 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
         </div>
       </div>
 
-      {/* 3 Responsive Visual Charts */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+      {/* 3 Full-Width Visual Charts (1 Chart per Horizontal Row) */}
+      <div className="grid grid-cols-1 gap-4">
         {/* Chart 1: Grouped Vertical Bar - Score Before vs After */}
-        <section className="glass-card rounded-3xl p-5 flex flex-col justify-between min-w-0">
+        <section className="glass-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between min-w-0">
           <div className="mb-3">
-            <h2 className="font-display text-[15px] font-bold text-slate-900">{t.chart1Title}</h2>
+            <h2 className="font-display text-[15.5px] font-bold text-slate-900">{t.chart1Title}</h2>
             <p className="text-xs text-slate-500 mt-0.5">{t.chart1Sub}</p>
           </div>
-          <div className="h-[260px] w-full min-w-0">
+          <div className="h-[310px] w-full min-w-0">
             {scoreChartData.length === 0 ? (
               renderChartEmpty()
             ) : (
               <ResponsiveContainer width="100%" height="100%" debounce={180}>
                 <BarChart
                   data={scoreChartData}
-                  margin={{ top: 22, right: 8, left: -20, bottom: 18 }}
-                  barGap={4}
+                  margin={{ top: 26, right: 20, left: -12, bottom: 16 }}
+                  barGap={8}
+                  barCategoryGap="24%"
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
@@ -399,17 +416,17 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
                   />
                   <XAxis
                     dataKey="shortName"
-                    tick={{ fontSize: 10, fill: '#475569', fontWeight: 600 }}
+                    tick={{ fontSize: 11.5, fill: '#334155', fontWeight: 600 }}
                     axisLine={false}
                     tickLine={false}
                     interval={0}
-                    angle={scoreChartData.length > 5 ? -20 : 0}
-                    textAnchor={scoreChartData.length > 5 ? 'end' : 'middle'}
-                    height={scoreChartData.length > 5 ? 42 : 26}
+                    angle={scoreChartData.length > 9 ? -18 : 0}
+                    textAnchor={scoreChartData.length > 9 ? 'end' : 'middle'}
+                    height={scoreChartData.length > 9 ? 46 : 32}
                   />
                   <YAxis
                     domain={[0, 110]}
-                    tick={{ fontSize: 10, fill: '#64748B' }}
+                    tick={{ fontSize: 11, fill: '#64748B' }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -423,20 +440,20 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
                       fontSize: '12px',
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '4px' }} />
+                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }} />
                   <Bar
                     dataKey="before"
                     name={t.chart1Before}
                     fill="#60A5FA"
-                    radius={[6, 6, 2, 2]}
-                    maxBarSize={24}
+                    radius={[7, 7, 2, 2]}
+                    maxBarSize={42}
                   >
                     <LabelList
                       dataKey="before"
                       position="top"
                       formatter={(v: any) => `${v}%`}
                       fill="#1D4ED8"
-                      fontSize={9}
+                      fontSize={10.5}
                       fontWeight={700}
                     />
                   </Bar>
@@ -444,15 +461,15 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
                     dataKey="after"
                     name={t.chart1After}
                     fill="#10B981"
-                    radius={[6, 6, 2, 2]}
-                    maxBarSize={24}
+                    radius={[7, 7, 2, 2]}
+                    maxBarSize={42}
                   >
                     <LabelList
                       dataKey="after"
                       position="top"
                       formatter={(v: any) => `${v}%`}
                       fill="#047857"
-                      fontSize={9}
+                      fontSize={10.5}
                       fontWeight={700}
                     />
                   </Bar>
@@ -463,10 +480,10 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
         </section>
 
         {/* Chart 2: Stacked Bar - NC by Severity (CR/MA/Mi) vs 5 Clauses (CU-CY) */}
-        <section className="glass-card rounded-3xl p-5 flex flex-col justify-between min-w-0">
-          <div className="flex items-start justify-between gap-2 mb-3">
+        <section className="glass-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
             <div className="min-w-0">
-              <h2 className="font-display text-[15px] font-bold text-slate-900">
+              <h2 className="font-display text-[15.5px] font-bold text-slate-900">
                 {t.chart2Title}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -478,7 +495,7 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
               <button
                 type="button"
                 onClick={() => setNcChartMode('severity')}
-                className={`px-2 py-1 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                   ncChartMode === 'severity'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -489,7 +506,7 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
               <button
                 type="button"
                 onClick={() => setNcChartMode('clause')}
-                className={`px-2 py-1 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                   ncChartMode === 'clause'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -500,14 +517,15 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
             </div>
           </div>
 
-          <div className="h-[260px] w-full min-w-0">
+          <div className="h-[310px] w-full min-w-0">
             {ncChartData.length === 0 ? (
               renderChartEmpty()
             ) : (
               <ResponsiveContainer width="100%" height="100%" debounce={180}>
                 <BarChart
                   data={ncChartData}
-                  margin={{ top: 14, right: 8, left: -20, bottom: 18 }}
+                  margin={{ top: 18, right: 20, left: -12, bottom: 16 }}
+                  barCategoryGap="26%"
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
@@ -516,16 +534,16 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
                   />
                   <XAxis
                     dataKey="shortName"
-                    tick={{ fontSize: 10, fill: '#475569', fontWeight: 600 }}
+                    tick={{ fontSize: 11.5, fill: '#334155', fontWeight: 600 }}
                     axisLine={false}
                     tickLine={false}
                     interval={0}
-                    angle={ncChartData.length > 5 ? -20 : 0}
-                    textAnchor={ncChartData.length > 5 ? 'end' : 'middle'}
-                    height={ncChartData.length > 5 ? 42 : 26}
+                    angle={ncChartData.length > 9 ? -18 : 0}
+                    textAnchor={ncChartData.length > 9 ? 'end' : 'middle'}
+                    height={ncChartData.length > 9 ? 46 : 32}
                   />
                   <YAxis
-                    tick={{ fontSize: 10, fill: '#64748B' }}
+                    tick={{ fontSize: 11, fill: '#64748B' }}
                     axisLine={false}
                     tickLine={false}
                     allowDecimals={false}
@@ -539,19 +557,19 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
                       fontSize: '12px',
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: '10.5px', paddingTop: '4px' }} />
+                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }} />
 
                   {ncChartMode === 'severity' ? (
                     <>
-                      <Bar dataKey="CR" name="CR" stackId="nc" fill="#EF4444" maxBarSize={32} />
-                      <Bar dataKey="MA" name="MA" stackId="nc" fill="#F59E0B" maxBarSize={32} />
+                      <Bar dataKey="CR" name="CR" stackId="nc" fill="#EF4444" maxBarSize={54} />
+                      <Bar dataKey="MA" name="MA" stackId="nc" fill="#F59E0B" maxBarSize={54} />
                       <Bar
                         dataKey="Mi"
                         name="Mi"
                         stackId="nc"
                         fill="#0EA5E9"
-                        radius={[6, 6, 0, 0]}
-                        maxBarSize={32}
+                        radius={[7, 7, 0, 0]}
+                        maxBarSize={54}
                       />
                     </>
                   ) : (
@@ -563,8 +581,8 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
                           name={t.clauseShortLabels[idx]}
                           stackId="clause"
                           fill={CLAUSE_COLORS[idx]}
-                          radius={idx === 4 ? [6, 6, 0, 0] : [0, 0, 0, 0]}
-                          maxBarSize={32}
+                          radius={idx === 4 ? [7, 7, 0, 0] : [0, 0, 0, 0]}
+                          maxBarSize={54}
                         />
                       ))}
                     </>
@@ -576,21 +594,22 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
         </section>
 
         {/* Chart 3: Horizontal Bar - Reply Time per Farm (Days) */}
-        <section className="glass-card rounded-3xl p-5 flex flex-col justify-between min-w-0">
+        <section className="glass-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between min-w-0">
           <div className="mb-3">
-            <h2 className="font-display text-[15px] font-bold text-slate-900">{t.chart3Title}</h2>
+            <h2 className="font-display text-[15.5px] font-bold text-slate-900">{t.chart3Title}</h2>
             <p className="text-xs text-slate-500 mt-0.5">{t.chart3Sub}</p>
           </div>
-          <div className="h-[260px] w-full overflow-y-auto pr-1 min-w-0">
+          <div className="w-full min-w-0">
             {replyChartData.length === 0 ? (
-              renderChartEmpty()
+              <div className="h-[260px]">{renderChartEmpty()}</div>
             ) : (
-              <div style={{ height: `${replyChartHeight}px`, minHeight: '240px' }}>
+              <div style={{ height: `${replyChartHeight}px`, minHeight: '280px' }}>
                 <ResponsiveContainer width="100%" height="100%" debounce={180}>
                   <BarChart
                     data={replyChartData}
                     layout="vertical"
-                    margin={{ top: 6, right: 20, left: 6, bottom: 6 }}
+                    margin={{ top: 8, right: 36, left: 10, bottom: 8 }}
+                    barGap={3}
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
@@ -599,15 +618,15 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
                     />
                     <XAxis
                       type="number"
-                      tick={{ fontSize: 10, fill: '#64748B' }}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <YAxis
                       type="category"
                       dataKey="shortName"
-                      width={92}
-                      tick={{ fontSize: 10, fill: '#334155', fontWeight: 600 }}
+                      width={190}
+                      tick={{ fontSize: 11.5, fill: '#334155', fontWeight: 600 }}
                       axisLine={false}
                       tickLine={false}
                     />
@@ -621,28 +640,52 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
                         fontSize: '12px',
                       }}
                     />
-                    <Legend wrapperStyle={{ fontSize: '10.5px' }} />
+                    <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }} />
                     <Bar
                       dataKey="reportDays"
                       name={t.chart3Report}
                       fill="#2563EB"
-                      radius={[0, 4, 4, 0]}
-                      barSize={8}
-                    />
+                      radius={[0, 5, 5, 0]}
+                      barSize={11}
+                    >
+                      <LabelList
+                        dataKey="reportDays"
+                        position="right"
+                        fill="#1D4ED8"
+                        fontSize={10}
+                        fontWeight={700}
+                      />
+                    </Bar>
                     <Bar
                       dataKey="replyDaysMA"
                       name={t.chart3Ma}
                       fill="#F59E0B"
-                      radius={[0, 4, 4, 0]}
-                      barSize={8}
-                    />
+                      radius={[0, 5, 5, 0]}
+                      barSize={11}
+                    >
+                      <LabelList
+                        dataKey="replyDaysMA"
+                        position="right"
+                        fill="#B45309"
+                        fontSize={10}
+                        fontWeight={700}
+                      />
+                    </Bar>
                     <Bar
                       dataKey="replyDaysMi"
                       name={t.chart3Mi}
                       fill="#10B981"
-                      radius={[0, 4, 4, 0]}
-                      barSize={8}
-                    />
+                      radius={[0, 5, 5, 0]}
+                      barSize={11}
+                    >
+                      <LabelList
+                        dataKey="replyDaysMi"
+                        position="right"
+                        fill="#047857"
+                        fontSize={10}
+                        fontWeight={700}
+                      />
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
