@@ -143,6 +143,153 @@ export interface GcnSummary {
   outdated6mUpdate: number;
 }
 
+export interface ComparisonCardRecord {
+  seq?: number;
+  farmName?: string;
+  farmType?: string;
+  farmGroup?: string;
+  group?: string;
+  auditDate?: string | null;
+  reportSentDate?: string | null;
+  date?: string | null;
+  week?: number | string | null;
+  grade?: string;
+  scoreBefore?: number;
+  scoreAfter?: number;
+  nc?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+    total?: number | null;
+  };
+  ncCR?: number | null;
+  ncMA?: number | null;
+  ncMi?: number | null;
+  replyDays?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+  };
+  replyDaysCR?: number | null;
+  replyDaysMA?: number | null;
+  replyDaysMi?: number | null;
+}
+
+export interface ComparisonGroupPayload {
+  auditedFarms?: number;
+  farmCount?: number;
+  totalFarms?: number;
+  ncCR?: number | null;
+  ncMA?: number | null;
+  ncMi?: number | null;
+  nc?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+    total?: number | null;
+  };
+  replyCR?: number | null;
+  replyMA?: number | null;
+  replyMi?: number | null;
+  replyDays?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+  };
+  avgReplyDays?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+  };
+  avgScoreBefore?: number;
+  avgScoreAfter?: number;
+}
+
+export interface RawComparisonCard {
+  title?: string;
+  subtitle?: string;
+  supportsBreedSplit?: boolean;
+  hasCr?: boolean;
+  filteredFarmCount?: number;
+  farmCount?: number;
+  auditedFarms?: number;
+  totalFarms?: number;
+  totalNc?: number;
+  ncBreakdown?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+    total?: number | null;
+  };
+  nc?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+    total?: number | null;
+  };
+  ncCount?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+    total?: number | null;
+  };
+  avgReplyDays?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+  };
+  replyDays?: {
+    CR?: number | null;
+    MA?: number | null;
+    Mi?: number | null;
+  };
+  avgScoreBefore?: number;
+  avgScoreAfter?: number;
+  breeder?: ComparisonGroupPayload;
+  finisher?: ComparisonGroupPayload;
+  records?: ComparisonCardRecord[];
+}
+
+export interface ComparisonCardsPayload {
+  concentrated?: RawComparisonCard;
+  preStocking?: RawComparisonCard;
+  newIntake?: RawComparisonCard;
+}
+
+export interface NormalizedConcentratedComparisonCard {
+  title?: string;
+  subtitle?: string;
+  supportsBreedSplit: true;
+  breeder: FarmGroupComparisonMetrics;
+  finisher: FarmGroupComparisonMetrics;
+  totalFarms: number;
+  hasData: boolean;
+}
+
+export interface NormalizedSingleComparisonCard {
+  title?: string;
+  subtitle?: string;
+  supportsBreedSplit: false;
+  farmCount: number;
+  ncCR: number | null;
+  ncMA: number;
+  ncMi: number;
+  totalNc: number;
+  replyCR: number | null;
+  replyMA: number;
+  replyMi: number;
+  avgScoreBefore: number;
+  avgScoreAfter: number;
+  hasSource: boolean;
+  hasData: boolean;
+}
+
+export interface NormalizedComparisonCards {
+  concentrated: NormalizedConcentratedComparisonCard;
+  preStocking: NormalizedSingleComparisonCard;
+  newIntake: NormalizedSingleComparisonCard;
+}
+
 export interface QmsApiPayload {
   status: string;
   updatedAt: string;
@@ -172,6 +319,7 @@ export interface QmsApiPayload {
   };
   breederFarms: FarmGroupData;
   finisherFarms: FarmGroupData;
+  comparisonCards?: ComparisonCardsPayload;
   gcnCertificates: {
     summary: GcnSummary;
     records: GcnRecord[];

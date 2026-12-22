@@ -1,6 +1,8 @@
 import {
   AnnualPlanItem,
   ClauseItem,
+  ComparisonCardRecord,
+  ComparisonGroupPayload,
   FarmAuditRecord,
   FarmGroupComparisonMetrics,
   FarmGroupData,
@@ -10,9 +12,13 @@ import {
   GlobalFilters,
   GradeCounts,
   MonthlyTotal,
+  NormalizedComparisonCards,
+  NormalizedConcentratedComparisonCard,
+  NormalizedSingleComparisonCard,
   PriorityAlertItem,
   PriorityAlertsSummary,
   QmsApiPayload,
+  RawComparisonCard,
 } from '../types/qms';
 
 export const MONTHS_SHORT = [
@@ -128,6 +134,47 @@ export function hasActiveTimeFilter(filters: GlobalFilters): boolean {
     Boolean(filters.dateFrom.trim()) ||
     Boolean(filters.dateTo.trim())
   );
+}
+
+export function buildQmsApiUrl(
+  baseUrl: string,
+  filters: Pick<GlobalFilters, 'weekFilter' | 'dateFrom' | 'dateTo'>
+): string {
+  try {
+    const url = new URL(baseUrl);
+    if (typeof filters.weekFilter === 'number' && Number.isFinite(filters.weekFilter)) {
+      url.searchParams.set('week', String(Math.floor(filters.weekFilter)));
+    } else {
+      url.searchParams.delete('week');
+    }
+    const fromVal = filters.dateFrom.trim();
+    const toVal = filters.dateTo.trim();
+    if (fromVal) {
+      url.searchParams.set('from', fromVal);
+    } else {
+      url.searchParams.delete('from');
+    }
+    if (toVal) {
+      url.searchParams.set('to', toVal);
+    } else {
+      url.searchParams.delete('to');
+    }
+    return url.toString();
+  } catch {
+    const params = new URLSearchParams();
+    if (typeof filters.weekFilter === 'number' && Number.isFinite(filters.weekFilter)) {
+      params.set('week', String(Math.floor(filters.weekFilter)));
+    }
+    if (filters.dateFrom.trim()) params.set('from', filters.dateFrom.trim());
+    if (filters.dateTo.trim()) params.set('to', filters.dateTo.trim());
+    const qs = params.toString();
+    if (!qs) return baseUrl;
+    return `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${qs}`;
+  }
+}
+
+export function isIgnoredEarlyJan2027(d: Date): boolean {
+  return d.getFullYear() === 2027 && d.getMonth() === 0 && d.getDate() <= 3;
 }
 
 export function farmMatchesTimeFilter(farm: FarmAuditRecord, filters: GlobalFilters): boolean {
@@ -305,6 +352,7 @@ export interface ComputedQmsData {
   }>;
   breederGroupMetrics: FarmGroupComparisonMetrics;
   finisherGroupMetrics: FarmGroupComparisonMetrics;
+  comparisonCards: NormalizedComparisonCards;
   filteredGcnRecords: GcnRecord[];
   gcnSummary: GcnSummary;
   gcnValidCompliancePct: number;
@@ -533,6 +581,301 @@ function computeGroupComparisonMetrics(
     avgScoreBefore: avgPositiveFarmField(timeFilteredFarms, (f) => f.scoreBefore),
     avgScoreAfter: avgPositiveFarmField(timeFilteredFarms, (f) => f.scoreAfter),
     auditedFarms: timeFilteredFarms.length,
+  };
+}
+
+function toFiniteNumber(val: unknown, fallback = 0): number {
+  const n = typeof val === 'string' ? Number(val.trim()) : Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function avgPositiveNumbers(values: Array<number | null | undefined>): number {
+  const valid = values
+    .map((v) => (v === null || v === undefined ? NaN : Number(v)))
+    .filter((v) => Number.isFinite(v) && v > 0);
+  if (valid.length === 0) return 0;
+  return Number((valid.reduce((sum, v) => sum + v, 0) / valid.length).toFixed(1));
+}
+
+function parseWeekNumber(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val)) return Math.floor(val);
+  if (typeof val === 'string') {
+    const match = /\d+/.exec(val);
+    if (match) {
+      const n = Number(match[0]);
+      if (Number.isFinite(n)) return Math.floor(n);
+    }
+  }
+  return null;
+}
+
+function comparisonRecordMatchesTimeFilter(
+  rec: ComparisonCardRecord,
+  filters: GlobalFilters
+): boolean {
+  if (!hasActiveTimeFilter(filters)) return true;
+
+  const weekFilterNum = typeof filters.weekFilter === 'number' ? filters.weekFilter : null;
+  const fromParsed = parseLocalDate(filters.dateFrom);
+  const toParsed = parseLocalDate(filters.dateTo);
+  const hasDateRange = Boolean(fromParsed || toParsed);
+
+  const candidateDates = [
+    parseLocalDate(rec.auditDate),
+    parseLocalDate(rec.reportSentDate),
+    parseLocalDate(rec.date),
+  ].filter((d): d is Date => d !== null && !isIgnoredEarlyJan2027(d));
+
+  // If record has explicit week number and user filtered only by week with no parseable dates
+  if (candidateDates.length === 0) {
+    if (weekFilterNum !== null && !hasDateRange) {
+      const recWeek = parseWeekNumber(rec.week);
+      return recWeek !== null && recWeek === weekFilterNum;
+    }
+    return false;
+  }
+
+  const weekRange = weekFilterNum !== null ? getWeek2027DateRange(weekFilterNum) : null;
+  const fromStart = fromParsed
+    ? new Date(fromParsed.getFullYear(), fromParsed.getMonth(), fromParsed.getDate(), 0, 0, 0, 0)
+    : null;
+  const toEnd = toParsed
+    ? new Date(toParsed.getFullYear(), toParsed.getMonth(), toParsed.getDate(), 23, 59, 59, 999)
+    : null;
+
+  return candidateDates.some((d) => {
+    const t = d.getTime();
+    if (weekRange && (t < weekRange.start.getTime() || t > weekRange.end.getTime())) {
+      return false;
+    }
+    if (fromStart && t < fromStart.getTime()) return false;
+    if (toEnd && t > toEnd.getTime()) return false;
+    return true;
+  });
+}
+
+function normalizeGroupPayload(
+  payload: ComparisonGroupPayload | undefined,
+  fallback: FarmGroupComparisonMetrics
+): FarmGroupComparisonMetrics {
+  if (!payload) return fallback;
+  return {
+    ncCR: toFiniteNumber(payload.nc?.CR ?? payload.ncCR, fallback.ncCR),
+    ncMA: toFiniteNumber(payload.nc?.MA ?? payload.ncMA, fallback.ncMA),
+    ncMi: toFiniteNumber(payload.nc?.Mi ?? payload.ncMi, fallback.ncMi),
+    replyCR: toFiniteNumber(
+      payload.avgReplyDays?.CR ?? payload.replyDays?.CR ?? payload.replyCR,
+      fallback.replyCR
+    ),
+    replyMA: toFiniteNumber(
+      payload.avgReplyDays?.MA ?? payload.replyDays?.MA ?? payload.replyMA,
+      fallback.replyMA
+    ),
+    replyMi: toFiniteNumber(
+      payload.avgReplyDays?.Mi ?? payload.replyDays?.Mi ?? payload.replyMi,
+      fallback.replyMi
+    ),
+    avgScoreBefore: Number(
+      toFiniteNumber(payload.avgScoreBefore, fallback.avgScoreBefore).toFixed(1)
+    ),
+    avgScoreAfter: Number(
+      toFiniteNumber(payload.avgScoreAfter, fallback.avgScoreAfter).toFixed(1)
+    ),
+    auditedFarms: toFiniteNumber(
+      payload.auditedFarms ?? payload.farmCount ?? payload.totalFarms,
+      fallback.auditedFarms
+    ),
+  };
+}
+
+function isBreederComparisonRecord(rec: ComparisonCardRecord): boolean {
+  const hint = `${rec.farmGroup || ''} ${rec.group || ''} ${rec.farmType || ''}`.toUpperCase();
+  return (
+    hint.includes('BREEDER') ||
+    hint.includes('GGP') ||
+    hint.includes('PS') ||
+    hint.includes('GIỐNG') ||
+    hint.includes('พันธุ์')
+  );
+}
+
+function isFinisherComparisonRecord(rec: ComparisonCardRecord): boolean {
+  const hint = `${rec.farmGroup || ''} ${rec.group || ''} ${rec.farmType || ''}`.toUpperCase();
+  return (
+    hint.includes('FINISHER') ||
+    hint.includes('FS') ||
+    hint.includes('THỊT') ||
+    hint.includes('ขุน')
+  );
+}
+
+function buildMetricsFromComparisonRecords(
+  records: ComparisonCardRecord[]
+): FarmGroupComparisonMetrics {
+  return {
+    ncCR: records.reduce((s, r) => s + toFiniteNumber(r.nc?.CR ?? r.ncCR, 0), 0),
+    ncMA: records.reduce((s, r) => s + toFiniteNumber(r.nc?.MA ?? r.ncMA, 0), 0),
+    ncMi: records.reduce((s, r) => s + toFiniteNumber(r.nc?.Mi ?? r.ncMi, 0), 0),
+    replyCR: avgPositiveNumbers(records.map((r) => r.replyDays?.CR ?? r.replyDaysCR)),
+    replyMA: avgPositiveNumbers(records.map((r) => r.replyDays?.MA ?? r.replyDaysMA)),
+    replyMi: avgPositiveNumbers(records.map((r) => r.replyDays?.Mi ?? r.replyDaysMi)),
+    avgScoreBefore: avgPositiveNumbers(records.map((r) => r.scoreBefore)),
+    avgScoreAfter: avgPositiveNumbers(records.map((r) => r.scoreAfter)),
+    auditedFarms: records.length,
+  };
+}
+
+function normalizeConcentratedCard(
+  rawCard: RawComparisonCard | undefined,
+  fallbackBreeder: FarmGroupComparisonMetrics,
+  fallbackFinisher: FarmGroupComparisonMetrics,
+  filters: GlobalFilters,
+  isTimeFiltered: boolean
+): NormalizedConcentratedComparisonCard {
+  if (!rawCard) {
+    const totalFarms = fallbackBreeder.auditedFarms + fallbackFinisher.auditedFarms;
+    return {
+      supportsBreedSplit: true,
+      breeder: fallbackBreeder,
+      finisher: fallbackFinisher,
+      totalFarms,
+      hasData: totalFarms > 0 || fallbackBreeder.ncCR + fallbackBreeder.ncMA + fallbackBreeder.ncMi + fallbackFinisher.ncCR + fallbackFinisher.ncMA + fallbackFinisher.ncMi > 0,
+    };
+  }
+
+  const hasRecords = Array.isArray(rawCard.records) && rawCard.records.length > 0;
+  let breeder = normalizeGroupPayload(rawCard.breeder, fallbackBreeder);
+  let finisher = normalizeGroupPayload(rawCard.finisher, fallbackFinisher);
+
+  if (hasRecords && isTimeFiltered) {
+    const filteredRecords = rawCard.records!.filter((r) =>
+      comparisonRecordMatchesTimeFilter(r, filters)
+    );
+    const breederRecs = filteredRecords.filter(isBreederComparisonRecord);
+    const finisherRecs = filteredRecords.filter(
+      (r) => !isBreederComparisonRecord(r) && isFinisherComparisonRecord(r)
+    );
+    breeder = buildMetricsFromComparisonRecords(breederRecs);
+    finisher = buildMetricsFromComparisonRecords(finisherRecs);
+  }
+
+  const totalFarms = breeder.auditedFarms + finisher.auditedFarms;
+  const totalNc =
+    breeder.ncCR + breeder.ncMA + breeder.ncMi + finisher.ncCR + finisher.ncMA + finisher.ncMi;
+
+  return {
+    title: rawCard.title,
+    subtitle: rawCard.subtitle,
+    supportsBreedSplit: true,
+    breeder,
+    finisher,
+    totalFarms,
+    hasData: totalFarms > 0 || totalNc > 0,
+  };
+}
+
+function normalizeSingleCard(
+  rawCard: RawComparisonCard | undefined,
+  filters: GlobalFilters,
+  isTimeFiltered: boolean
+): NormalizedSingleComparisonCard {
+  if (!rawCard) {
+    return {
+      supportsBreedSplit: false,
+      farmCount: 0,
+      ncCR: null,
+      ncMA: 0,
+      ncMi: 0,
+      totalNc: 0,
+      replyCR: null,
+      replyMA: 0,
+      replyMi: 0,
+      avgScoreBefore: 0,
+      avgScoreAfter: 0,
+      hasSource: false,
+      hasData: false,
+    };
+  }
+
+  const records = Array.isArray(rawCard.records) ? rawCard.records : null;
+
+  // When records array is supplied, filter client-side synchronously with week/from/to
+  if (records && (isTimeFiltered || records.length > 0)) {
+    const validRecords = records.filter((r) => {
+      if (isTimeFiltered) return comparisonRecordMatchesTimeFilter(r, filters);
+      // Still exclude Jan 1-3, 2027 records when unfiltered if they carry dates
+      const dates = [
+        parseLocalDate(r.auditDate),
+        parseLocalDate(r.reportSentDate),
+        parseLocalDate(r.date),
+      ].filter((d): d is Date => d !== null);
+      if (dates.length > 0 && dates.every(isIgnoredEarlyJan2027)) {
+        return false;
+      }
+      return true;
+    });
+
+    const ncMA = validRecords.reduce((s, r) => s + toFiniteNumber(r.nc?.MA ?? r.ncMA, 0), 0);
+    const ncMi = validRecords.reduce((s, r) => s + toFiniteNumber(r.nc?.Mi ?? r.ncMi, 0), 0);
+    const explicitTotal = validRecords.reduce(
+      (s, r) =>
+        s +
+        toFiniteNumber(
+          r.nc?.total,
+          toFiniteNumber(r.nc?.MA ?? r.ncMA, 0) + toFiniteNumber(r.nc?.Mi ?? r.ncMi, 0)
+        ),
+      0
+    );
+    const totalNc = explicitTotal > 0 ? explicitTotal : ncMA + ncMi;
+
+    return {
+      title: rawCard.title,
+      subtitle: rawCard.subtitle,
+      supportsBreedSplit: false,
+      farmCount: validRecords.length,
+      ncCR: null,
+      ncMA,
+      ncMi,
+      totalNc,
+      replyCR: null,
+      replyMA: avgPositiveNumbers(validRecords.map((r) => r.replyDays?.MA ?? r.replyDaysMA)),
+      replyMi: avgPositiveNumbers(validRecords.map((r) => r.replyDays?.Mi ?? r.replyDaysMi)),
+      avgScoreBefore: avgPositiveNumbers(validRecords.map((r) => r.scoreBefore)),
+      avgScoreAfter: avgPositiveNumbers(validRecords.map((r) => r.scoreAfter)),
+      hasSource: true,
+      hasData: validRecords.length > 0 || totalNc > 0,
+    };
+  }
+
+  // Pre-aggregated response (no records array)
+  const ncSource = rawCard.ncBreakdown || rawCard.nc || rawCard.ncCount;
+  const replySource = rawCard.avgReplyDays || rawCard.replyDays;
+  const ncMA = toFiniteNumber(ncSource?.MA, 0);
+  const ncMi = toFiniteNumber(ncSource?.Mi, 0);
+  const totalNc = toFiniteNumber(rawCard.totalNc ?? ncSource?.total, ncMA + ncMi);
+  const farmCount = toFiniteNumber(
+    rawCard.filteredFarmCount ?? rawCard.farmCount ?? rawCard.auditedFarms ?? rawCard.totalFarms,
+    0
+  );
+  const replyMA = Number(toFiniteNumber(replySource?.MA, 0).toFixed(1));
+  const replyMi = Number(toFiniteNumber(replySource?.Mi, 0).toFixed(1));
+
+  return {
+    title: rawCard.title,
+    subtitle: rawCard.subtitle,
+    supportsBreedSplit: false,
+    farmCount,
+    ncCR: null,
+    ncMA,
+    ncMi,
+    totalNc,
+    replyCR: null,
+    replyMA,
+    replyMi,
+    avgScoreBefore: Number(toFiniteNumber(rawCard.avgScoreBefore, 0).toFixed(1)),
+    avgScoreAfter: Number(toFiniteNumber(rawCard.avgScoreAfter, 0).toFixed(1)),
+    hasSource: true,
+    hasData: farmCount > 0 || totalNc > 0 || replyMA > 0 || replyMi > 0,
   };
 }
 
@@ -932,6 +1275,26 @@ export function computeFilteredQmsData(
     isTimeFiltered
   );
 
+  const comparisonCards: NormalizedComparisonCards = {
+    concentrated: normalizeConcentratedCard(
+      raw.comparisonCards?.concentrated,
+      breederGroupMetrics,
+      finisherGroupMetrics,
+      filters,
+      isTimeFiltered
+    ),
+    preStocking: normalizeSingleCard(
+      raw.comparisonCards?.preStocking,
+      filters,
+      isTimeFiltered
+    ),
+    newIntake: normalizeSingleCard(
+      raw.comparisonCards?.newIntake,
+      filters,
+      isTimeFiltered
+    ),
+  };
+
   const priorityAlerts = computePriorityAlerts(filteredGcnRecords, filteredAllFarms);
 
   return {
@@ -960,6 +1323,7 @@ export function computeFilteredQmsData(
     beforeAfterSeries,
     breederGroupMetrics,
     finisherGroupMetrics,
+    comparisonCards,
     filteredGcnRecords,
     gcnSummary,
     gcnValidCompliancePct,

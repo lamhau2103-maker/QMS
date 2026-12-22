@@ -19,8 +19,11 @@ import {
   ArrowUpRight,
   Calendar as CalendarIcon,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Clock,
+  Inbox,
   ShieldAlert,
   ShieldCheck,
   X,
@@ -29,14 +32,17 @@ import {
   ComputedQmsData,
   formatShortDayMonth,
   getWeek2027DateRange,
+  hasActiveTimeFilter,
+  isIgnoredEarlyJan2027,
   parseLocalDate,
 } from '../utils/qmsFilters';
 import {
-  FarmGroupComparisonMetrics,
   FarmGroupFilter,
   GcnStatusFilter,
   GlobalFilters,
   NavTab,
+  NormalizedConcentratedComparisonCard,
+  NormalizedSingleComparisonCard,
   PriorityAlertCategory,
   PriorityAlertItem,
   PriorityAlertsSummary,
@@ -48,7 +54,14 @@ import {
   TRANSLATIONS,
 } from '../i18n/translations';
 
-type WidgetId = 'w2' | 'w3' | 'w4' | 'w5' | 'w6' | 'w9' | 'w10';
+type WidgetId = 'w2' | 'w3' | 'w4' | 'w4b' | 'w4c' | 'w5' | 'w6' | 'w9' | 'w10';
+
+function toDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 const ROW1_WEIGHTS: Record<'default' | 'w2' | 'w3', [number, number]> = {
   default: [1.28, 0.92],
@@ -56,11 +69,19 @@ const ROW1_WEIGHTS: Record<'default' | 'w2' | 'w3', [number, number]> = {
   w3: [0.85, 1.35],
 };
 
-const ROW2_WEIGHTS: Record<'default' | 'w4' | 'w5' | 'w6', [number, number, number]> = {
-  default: [1.24, 0.94, 0.92],
-  w4: [1.66, 0.7, 0.7],
-  w5: [0.9, 1.44, 0.76],
-  w6: [0.9, 0.76, 1.44],
+// Row 2: All 3 Quality & Reply Time comparison cards in ONE horizontal row
+const ROW2_WEIGHTS: Record<'default' | 'w4' | 'w4b' | 'w4c', [number, number, number]> = {
+  default: [1.14, 0.93, 0.93],
+  w4: [1.56, 0.72, 0.72],
+  w4b: [0.84, 1.44, 0.72],
+  w4c: [0.84, 0.72, 1.44],
+};
+
+// Row 2B: Control (CAR & 10 Clauses) and Summary (NC & Grade) moved directly below Row 2
+const ROW2B_WEIGHTS: Record<'default' | 'w5' | 'w6', [number, number]> = {
+  default: [1.06, 0.94],
+  w5: [1.36, 0.74],
+  w6: [0.76, 1.34],
 };
 
 // Balanced 2-card Row 3 (Widget 9 & Widget 10)
@@ -99,6 +120,7 @@ interface GcnDonutItem {
 }
 
 interface CalendarHighlightItem {
+  dateKey: string;
   day: number;
   label: string;
   type: 'car' | 'gcn';
@@ -106,6 +128,7 @@ interface CalendarHighlightItem {
 
 interface CalendarDayFarmDetail {
   id: string;
+  dateKey: string;
   day: number;
   farmName: string;
   farmType: string;
@@ -428,15 +451,16 @@ interface Widget3Props {
   allWeeksLabel: string;
   weekPrefix: string;
   weekFilter: 'all' | number;
+  dateFrom: string;
+  dateTo: string;
   calendarHighlights: CalendarHighlightItem[];
-  highlightDaySet: Map<number, 'car' | 'gcn'>;
+  highlightDateMap: Map<string, 'car' | 'gcn'>;
   priorityAlerts: PriorityAlertsSummary;
   onChangeWeekFilter: (val: 'all' | number) => void;
+  onChangeDateFilter: (dateVal: string) => void;
   onOpenPriorityModal: () => void;
-  onSelectCalendarDay: (day: number) => void;
+  onSelectCalendarDate: (dateKey: string) => void;
 }
-
-const CALENDAR_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
 const Widget3QuickCalendar = memo<Widget3Props>(
   ({
@@ -446,13 +470,53 @@ const Widget3QuickCalendar = memo<Widget3Props>(
     allWeeksLabel,
     weekPrefix,
     weekFilter,
+    dateFrom,
+    dateTo,
     calendarHighlights,
-    highlightDaySet,
+    highlightDateMap,
     priorityAlerts,
     onChangeWeekFilter,
+    onChangeDateFilter,
     onOpenPriorityModal,
-    onSelectCalendarDay,
+    onSelectCalendarDate,
   }) => {
+    const [controlMode, setControlMode] = useState<'week' | 'date'>(() =>
+      weekFilter === 'all' && (dateFrom || dateTo) ? 'date' : 'week'
+    );
+    const [viewYear, setViewYear] = useState<number>(() => {
+      if (typeof weekFilter === 'number') {
+        return getWeek2027DateRange(weekFilter).start.getFullYear();
+      }
+      const d = parseLocalDate(dateFrom || dateTo);
+      return d ? d.getFullYear() : 2027;
+    });
+    const [viewMonth, setViewMonth] = useState<number>(() => {
+      if (typeof weekFilter === 'number') {
+        return getWeek2027DateRange(weekFilter).start.getMonth();
+      }
+      const d = parseLocalDate(dateFrom || dateTo);
+      return d ? d.getMonth() : 0;
+    });
+
+    // Automatically jump calendar view & control mode when global week/date filters change
+    useEffect(() => {
+      if (typeof weekFilter === 'number' && Number.isFinite(weekFilter)) {
+        const { start } = getWeek2027DateRange(weekFilter);
+        setViewYear(start.getFullYear());
+        setViewMonth(start.getMonth());
+        setControlMode('week');
+        return;
+      }
+      const parsedFrom = dateFrom ? parseLocalDate(dateFrom) : null;
+      const parsedTo = dateTo ? parseLocalDate(dateTo) : null;
+      const anchor = parsedFrom || parsedTo;
+      if (anchor) {
+        setViewYear(anchor.getFullYear());
+        setViewMonth(anchor.getMonth());
+        setControlMode('date');
+      }
+    }, [weekFilter, dateFrom, dateTo]);
+
     const weekOpts = useMemo(
       () =>
         Array.from({ length: 52 }, (_, idx) => {
@@ -466,6 +530,74 @@ const Widget3QuickCalendar = memo<Widget3Props>(
       [weekPrefix]
     );
 
+    // Selected time range for highlighting exact days on the calendar grid
+    const activeRange = useMemo<{ startKey: string; endKey: string } | null>(() => {
+      if (typeof weekFilter === 'number' && Number.isFinite(weekFilter)) {
+        const { start, end } = getWeek2027DateRange(weekFilter);
+        return { startKey: toDateKey(start), endKey: toDateKey(end) };
+      }
+      const parsedFrom = dateFrom ? parseLocalDate(dateFrom) : null;
+      const parsedTo = dateTo ? parseLocalDate(dateTo) : null;
+      if (parsedFrom && parsedTo) {
+        const a = toDateKey(parsedFrom);
+        const b = toDateKey(parsedTo);
+        return a <= b ? { startKey: a, endKey: b } : { startKey: b, endKey: a };
+      }
+      if (parsedFrom) {
+        const k = toDateKey(parsedFrom);
+        return { startKey: k, endKey: k };
+      }
+      if (parsedTo) {
+        const k = toDateKey(parsedTo);
+        return { startKey: k, endKey: k };
+      }
+      return null;
+    }, [weekFilter, dateFrom, dateTo]);
+
+    // Build accurate Monday-first calendar cells for (viewYear, viewMonth)
+    const calendarCells = useMemo(() => {
+      const firstWeekday = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
+      const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+      const cells: Array<{ day: number; dateKey: string } | null> = [];
+      for (let i = 0; i < firstWeekday; i++) {
+        cells.push(null);
+      }
+      for (let day = 1; day <= daysInMonth; day++) {
+        const d = new Date(viewYear, viewMonth, day, 12, 0, 0, 0);
+        cells.push({ day, dateKey: toDateKey(d) });
+      }
+      return cells;
+    }, [viewYear, viewMonth]);
+
+    const handlePrevMonth = useCallback(() => {
+      setViewMonth((prev) => {
+        if (prev === 0) {
+          setViewYear((y) => Math.max(2025, y - 1));
+          return 11;
+        }
+        return prev - 1;
+      });
+    }, []);
+
+    const handleNextMonth = useCallback(() => {
+      setViewMonth((prev) => {
+        if (prev === 11) {
+          setViewYear((y) => Math.min(2030, y + 1));
+          return 0;
+        }
+        return prev + 1;
+      });
+    }, []);
+
+    const eventLabelByKey = useMemo(() => {
+      const map = new Map<string, string>();
+      calendarHighlights.forEach((ev) => {
+        if (!map.has(ev.dateKey)) map.set(ev.dateKey, ev.label);
+      });
+      return map;
+    }, [calendarHighlights]);
+
+    const monthTitle = `${t.w3CalendarTitlePrefix} ${String(viewMonth + 1).padStart(2, '0')}/${viewYear}`;
     const totalAlertCount = priorityAlerts.items.length;
 
     return (
@@ -474,53 +606,137 @@ const Widget3QuickCalendar = memo<Widget3Props>(
           isExpanded ? 'elastic-card-expanded' : ''
         }`}
       >
-        <div className="flex items-center min-w-0">
-          <select
-            value={weekFilter === 'all' ? 'all' : String(weekFilter)}
-            onChange={(e) => {
-              const v = e.target.value;
-              onChangeWeekFilter(v === 'all' ? 'all' : Number(v));
-            }}
-            aria-label={allWeeksLabel}
-            className="w-full h-9 px-3 rounded-xl bg-white/80 border border-slate-200/80 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
-          >
-            <option value="all">{allWeeksLabel}</option>
-            {weekOpts.map((w) => (
-              <option key={w.value} value={String(w.value)}>
-                {w.label}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-col gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="inline-flex rounded-xl bg-slate-100/90 border border-slate-200/80 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setControlMode('week')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  controlMode === 'week'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.w3ModeWeek}
+              </button>
+              <button
+                type="button"
+                onClick={() => setControlMode('date')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  controlMode === 'date'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.w3ModeDate}
+              </button>
+            </div>
+
+            {controlMode === 'week' ? (
+              <select
+                value={weekFilter === 'all' ? 'all' : String(weekFilter)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  onChangeWeekFilter(v === 'all' ? 'all' : Number(v));
+                }}
+                aria-label={allWeeksLabel}
+                className="flex-1 min-w-0 h-8.5 px-2.5 rounded-xl bg-white/85 border border-slate-200/80 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+              >
+                <option value="all">{allWeeksLabel}</option>
+                {weekOpts.map((w) => (
+                  <option key={w.value} value={String(w.value)}>
+                    {w.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="flex-1 min-w-0 flex items-center gap-1">
+                <input
+                  type="date"
+                  value={dateFrom || dateTo || ''}
+                  onChange={(e) => onChangeDateFilter(e.target.value)}
+                  aria-label={t.w3ModeDate}
+                  className="flex-1 min-w-0 h-8.5 px-2.5 rounded-xl bg-white/85 border border-slate-200/80 text-xs font-semibold text-slate-800 font-mono-num focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                />
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeDateFilter('')}
+                    title={t.w3ClearDate}
+                    aria-label={t.w3ClearDate}
+                    className="h-8.5 w-8.5 rounded-xl bg-white/85 border border-slate-200/80 text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="rounded-2xl bg-white/60 border border-white/80 p-3">
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 min-w-0">
               <CalendarIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span className="truncate">{t.w3CalendarTitle}</span>
+              <span className="truncate">{monthTitle}</span>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                title={t.w3PrevMonth}
+                aria-label={t.w3PrevMonth}
+                className="w-6 h-6 rounded-lg bg-white/80 border border-slate-200/80 text-slate-600 hover:text-blue-700 hover:bg-blue-50 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                title={t.w3NextMonth}
+                aria-label={t.w3NextMonth}
+                className="w-6 h-6 rounded-lg bg-white/80 border border-slate-200/80 text-slate-600 hover:text-blue-700 hover:bg-blue-50 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
+
           <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-slate-400 mb-1">
             {t.w3Days.map((d) => (
               <span key={d}>{d}</span>
             ))}
           </div>
+
           <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-mono-num">
-            {CALENDAR_DAYS.map((day) => {
-              const eventType = highlightDaySet.get(day);
-              const tooltipLabel =
-                calendarHighlights.find((e) => e.day === day)?.label || `${day}/01/2027`;
+            {calendarCells.map((cell, idx) => {
+              if (!cell) {
+                return <div key={`empty-${idx}`} className="h-6" />;
+              }
+              const { day, dateKey } = cell;
+              const eventType = highlightDateMap.get(dateKey);
+              const isInActiveRange =
+                activeRange !== null &&
+                dateKey >= activeRange.startKey &&
+                dateKey <= activeRange.endKey;
+              const formattedCellDate = `${String(day).padStart(2, '0')}/${String(
+                viewMonth + 1
+              ).padStart(2, '0')}/${viewYear}`;
+              const tooltipLabel = eventLabelByKey.get(dateKey) || formattedCellDate;
+
               if (eventType === 'car' || eventType === 'gcn') {
                 return (
                   <button
-                    key={day}
+                    key={dateKey}
                     type="button"
-                    onClick={() => onSelectCalendarDay(day)}
+                    onClick={() => onSelectCalendarDate(dateKey)}
                     title={tooltipLabel}
                     aria-label={tooltipLabel}
                     className={`h-6 rounded-lg flex items-center justify-center font-bold text-white shadow-sm cursor-pointer transition-all hover:scale-105 hover:brightness-110 active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-300 ${
                       eventType === 'car' ? 'bg-blue-600' : 'bg-amber-500'
-                    }`}
+                    } ${isInActiveRange ? 'ring-2 ring-cyan-300 ring-offset-1' : ''}`}
                   >
                     {day}
                   </button>
@@ -528,9 +744,13 @@ const Widget3QuickCalendar = memo<Widget3Props>(
               }
               return (
                 <div
-                  key={day}
+                  key={dateKey}
                   title={tooltipLabel}
-                  className="h-6 rounded-lg flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-200/60"
+                  className={`h-6 rounded-lg flex items-center justify-center transition-colors ${
+                    isInActiveRange
+                      ? 'bg-blue-100/95 text-blue-800 font-bold ring-1 ring-blue-300/90'
+                      : 'text-slate-600 hover:bg-slate-200/60'
+                  }`}
                 >
                   {day}
                 </div>
@@ -786,7 +1006,7 @@ const PriorityAlertsModal: React.FC<PriorityAlertsModalProps> = ({
 };
 
 interface CalendarDayAlertModalProps {
-  day: number | null;
+  dateKey: string | null;
   items: CalendarDayFarmDetail[];
   lang: Language;
   t: (typeof TRANSLATIONS)[Language]['overview'];
@@ -796,7 +1016,7 @@ interface CalendarDayAlertModalProps {
 }
 
 const CalendarDayAlertModal: React.FC<CalendarDayAlertModalProps> = ({
-  day,
+  dateKey,
   items,
   lang,
   t,
@@ -809,17 +1029,22 @@ const CalendarDayAlertModal: React.FC<CalendarDayAlertModalProps> = ({
   const gcnStatusLabels = GCN_STATUS_LABELS_I18N[lang];
 
   useEffect(() => {
-    if (day === null) return;
+    if (dateKey === null) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [day, onClose]);
+  }, [dateKey, onClose]);
 
-  if (day === null) return null;
+  if (dateKey === null) return null;
 
-  const formattedDay = `${String(day).padStart(2, '0')}/01/2027`;
+  const parsedDate = parseLocalDate(dateKey);
+  const formattedDay = parsedDate
+    ? `${String(parsedDate.getDate()).padStart(2, '0')}/${String(
+        parsedDate.getMonth() + 1
+      ).padStart(2, '0')}/${parsedDate.getFullYear()}`
+    : dateKey;
 
   const getCategoryLabel = (cat: PriorityAlertCategory) => {
     if (cat === 'ATDB') return m.catAtdb;
@@ -1143,8 +1368,8 @@ const MetricComparisonPanel: React.FC<MetricComparisonPanelProps> = ({
   const finisherDimmed = farmGroup === 'breeder';
 
   return (
-    <div className="rounded-2xl bg-white/10 border border-white/20 p-3 flex flex-col justify-between transition-all duration-300 min-w-0">
-      <div className="flex items-start justify-between gap-2 mb-1.5">
+    <div className="rounded-2xl bg-white/10 border border-white/20 p-2.5 flex flex-col justify-between transition-all duration-300 min-w-0">
+      <div className="flex items-start justify-between gap-1.5 mb-1.5">
         <div className="min-w-0">
           <div className="text-xs font-bold text-white truncate" title={title}>
             {title}
@@ -1152,7 +1377,7 @@ const MetricComparisonPanel: React.FC<MetricComparisonPanelProps> = ({
           <div className="text-[10px] text-blue-100/80 truncate">{subtitle}</div>
         </div>
 
-        <div className="rounded-lg bg-white/15 border border-white/20 px-2 py-0.5 text-[10px] font-semibold text-blue-50 font-mono-num shrink-0">
+        <div className="rounded-lg bg-white/15 border border-white/20 px-1.5 py-0.5 text-[10px] font-semibold text-blue-50 font-mono-num shrink-0">
           {badgeText}
         </div>
       </div>
@@ -1161,9 +1386,9 @@ const MetricComparisonPanel: React.FC<MetricComparisonPanelProps> = ({
         <ResponsiveContainer width="100%" height="100%" debounce={250}>
           <BarChart
             data={data}
-            margin={{ top: 24, right: 6, left: 6, bottom: 2 }}
-            barGap={6}
-            barCategoryGap="24%"
+            margin={{ top: 24, right: 4, left: 4, bottom: 2 }}
+            barGap={4}
+            barCategoryGap="20%"
           >
             <defs>
               <linearGradient id={breederGradId} x1="0" y1="0" x2="0" y2="1">
@@ -1262,26 +1487,283 @@ const MetricComparisonPanel: React.FC<MetricComparisonPanelProps> = ({
   );
 };
 
+interface ComparisonEmptyStateProps {
+  title: string;
+  hint: string;
+  activeFilterLabel: string | null;
+}
+
+const ComparisonEmptyState: React.FC<ComparisonEmptyStateProps> = ({
+  title,
+  hint,
+  activeFilterLabel,
+}) => (
+  <div className="flex-1 min-h-[208px] rounded-2xl bg-white/10 border border-dashed border-white/25 px-5 py-6 flex flex-col items-center justify-center text-center gap-2">
+    <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center text-cyan-100">
+      <Inbox className="w-5 h-5" />
+    </div>
+    <div className="text-sm font-bold text-white">{title}</div>
+    <p className="text-xs text-blue-100/85 max-w-[360px] leading-relaxed">{hint}</p>
+    {activeFilterLabel && (
+      <span className="mt-1 inline-flex items-center rounded-lg bg-white/15 border border-white/25 px-2.5 py-1 text-[11px] font-semibold text-cyan-100 font-mono-num">
+        {activeFilterLabel}
+      </span>
+    )}
+  </div>
+);
+
+interface SingleGroupBarPoint {
+  category: 'CR' | 'MA' | 'Mi';
+  value: number;
+  isNa: boolean;
+}
+
+interface SingleMetricBarPanelProps {
+  title: string;
+  subtitle: string;
+  badgeText: string;
+  data: SingleGroupBarPoint[];
+  tooltipUnit: string;
+  yDomainMin: number;
+  isChartAnimActive: boolean;
+  t: (typeof TRANSLATIONS)[Language]['overview'];
+  maGradId: string;
+  miGradId: string;
+  maStartColor: string;
+  maEndColor: string;
+  miStartColor: string;
+  miEndColor: string;
+  maLabelColor: string;
+  miLabelColor: string;
+  maTooltipClass: string;
+  miTooltipClass: string;
+}
+
+const renderSingleGroupBarLabel = (
+  labelProps: any,
+  points: SingleGroupBarPoint[],
+  naLabel: string,
+  maFill: string,
+  miFill: string
+) => {
+  const { x, y, width, value, index } = labelProps;
+  if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number') {
+    return null;
+  }
+  const pt = typeof index === 'number' ? points[index] : undefined;
+  if (pt?.isNa) {
+    const cx = x + width / 2;
+    return (
+      <g style={{ pointerEvents: 'none' }}>
+        <line
+          x1={x + 4}
+          x2={x + width - 4}
+          y1={y - 2}
+          y2={y - 2}
+          stroke="rgba(226,232,240,0.65)"
+          strokeWidth={2}
+          strokeDasharray="4 3"
+          strokeLinecap="round"
+        />
+        <text
+          x={cx}
+          y={y - 11}
+          textAnchor="middle"
+          fill="#CBD5E1"
+          fontSize={10}
+          fontWeight={700}
+          className="font-mono-num"
+        >
+          {naLabel}
+        </text>
+      </g>
+    );
+  }
+  const numVal = Number(value ?? 0);
+  if (Number.isNaN(numVal)) return null;
+  const fill = pt?.category === 'Mi' ? miFill : maFill;
+  return (
+    <text
+      x={x + width / 2}
+      y={y - 7}
+      textAnchor="middle"
+      fill={fill}
+      fontSize={11}
+      fontWeight={800}
+      className="font-mono-num"
+      style={{ pointerEvents: 'none' }}
+    >
+      {numVal}
+    </text>
+  );
+};
+
+const SingleMetricBarPanel: React.FC<SingleMetricBarPanelProps> = ({
+  title,
+  subtitle,
+  badgeText,
+  data,
+  tooltipUnit,
+  yDomainMin,
+  isChartAnimActive,
+  t,
+  maGradId,
+  miGradId,
+  maStartColor,
+  maEndColor,
+  miStartColor,
+  miEndColor,
+  maLabelColor,
+  miLabelColor,
+  maTooltipClass,
+  miTooltipClass,
+}) => (
+  <div className="rounded-2xl bg-white/10 border border-white/20 p-2.5 flex flex-col justify-between transition-all duration-300 min-w-0">
+    <div className="flex items-start justify-between gap-1.5 mb-1.5">
+      <div className="min-w-0">
+        <div className="text-xs font-bold text-white truncate" title={title}>
+          {title}
+        </div>
+        <div className="text-[10px] text-blue-100/80 truncate">{subtitle}</div>
+      </div>
+
+      <div className="rounded-lg bg-white/15 border border-white/20 px-1.5 py-0.5 text-[10px] font-semibold text-blue-50 font-mono-num shrink-0">
+        {badgeText}
+      </div>
+    </div>
+
+    <div className="w-full h-[182px]">
+      <ResponsiveContainer width="100%" height="100%" debounce={250}>
+        <BarChart
+          data={data}
+          margin={{ top: 26, right: 4, left: 4, bottom: 2 }}
+          barCategoryGap="24%"
+        >
+          <defs>
+            <linearGradient id={maGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={maStartColor} />
+              <stop offset="100%" stopColor={maEndColor} />
+            </linearGradient>
+            <linearGradient id={miGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={miStartColor} />
+              <stop offset="100%" stopColor={miEndColor} />
+            </linearGradient>
+          </defs>
+
+          <CartesianGrid
+            strokeDasharray="3 3"
+            vertical={false}
+            stroke="rgba(255,255,255,0.14)"
+          />
+          <XAxis
+            dataKey="category"
+            tick={{ fontSize: 11, fill: '#F8FAFC', fontWeight: 700 }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            hide
+            domain={[
+              0,
+              (dataMax: number) => Math.max(yDomainMin, Math.ceil(dataMax * 1.28)),
+            ]}
+          />
+          <Tooltip
+            cursor={{ fill: 'rgba(255,255,255,0.08)', radius: 8 }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const pt = payload[0]?.payload as SingleGroupBarPoint | undefined;
+              if (!pt) return null;
+              if (pt.isNa) {
+                return (
+                  <div className="rounded-xl bg-slate-900/95 border border-white/20 px-3 py-2 text-xs text-white shadow-xl">
+                    <div className="font-bold text-slate-200 mb-0.5">
+                      {title} · CR ({t.w4NotApplicable})
+                    </div>
+                    <div className="text-[11px] text-slate-300">{t.w4CrNaTooltip}</div>
+                  </div>
+                );
+              }
+              return (
+                <div className="rounded-xl bg-slate-900/95 border border-white/20 px-3 py-2 text-xs text-white shadow-xl">
+                  <div className="font-bold text-cyan-200 mb-1">
+                    {title} · {pt.category}
+                  </div>
+                  <div className="flex items-center justify-between gap-3 font-mono-num">
+                    <span className={pt.category === 'Mi' ? miTooltipClass : maTooltipClass}>
+                      {pt.category}:
+                    </span>
+                    <strong>
+                      {pt.value}
+                      {tooltipUnit}
+                    </strong>
+                  </div>
+                </div>
+              );
+            }}
+          />
+          <Bar
+            dataKey="value"
+            maxBarSize={36}
+            radius={[8, 8, 2, 2]}
+            isAnimationActive={isChartAnimActive}
+          >
+            {data.map((entry) => (
+              <Cell
+                key={entry.category}
+                fill={
+                  entry.isNa
+                    ? 'transparent'
+                    : entry.category === 'MA'
+                    ? `url(#${maGradId})`
+                    : `url(#${miGradId})`
+                }
+              />
+            ))}
+            <LabelList
+              dataKey="value"
+              content={(props: any) =>
+                renderSingleGroupBarLabel(
+                  props,
+                  data,
+                  t.w4NotApplicable,
+                  maLabelColor,
+                  miLabelColor
+                )
+              }
+            />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  </div>
+);
+
 interface Widget4Props {
   isExpanded: boolean;
   isChartAnimActive: boolean;
+  isTimeFiltered: boolean;
+  activeFilterLabel: string | null;
   t: (typeof TRANSLATIONS)[Language]['overview'];
   farmsUnit: string;
   farmGroup: FarmGroupFilter;
-  breederMetrics: FarmGroupComparisonMetrics;
-  finisherMetrics: FarmGroupComparisonMetrics;
+  card: NormalizedConcentratedComparisonCard;
 }
 
 const Widget4BreederVsFinisher = memo<Widget4Props>(
   ({
     isExpanded,
     isChartAnimActive,
+    isTimeFiltered,
+    activeFilterLabel,
     t,
     farmsUnit,
     farmGroup,
-    breederMetrics,
-    finisherMetrics,
+    card,
   }) => {
+    const breederMetrics = card.breeder;
+    const finisherMetrics = card.finisher;
+
     const ncComparisonData = useMemo<ComparisonBarPoint[]>(
       () => [
         { category: 'CR', breeder: breederMetrics.ncCR, finisher: finisherMetrics.ncCR },
@@ -1305,19 +1787,19 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
 
     return (
       <section
-        className={`w-full cobalt-card rounded-3xl p-5 text-white flex flex-col justify-between relative ${
+        className={`w-full cobalt-card rounded-3xl p-4 text-white flex flex-col justify-between relative ${
           isExpanded ? 'elastic-card-expanded' : ''
         }`}
       >
         <div className="flex flex-wrap items-start justify-between gap-2 mb-3 relative z-10">
           <div className="min-w-0">
-            <h2 className="font-display text-[15px] font-bold text-white">{t.w4Title}</h2>
-            <p className="text-xs text-blue-100/85 mt-0.5">{t.w4Sub}</p>
+            <h2 className="font-display text-[14.5px] font-bold text-white leading-snug">{t.w4Title}</h2>
+            <p className="text-[11px] text-blue-100/85 mt-0.5">{t.w4Sub}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-blue-50 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-blue-50 shrink-0">
             <div
-              className={`inline-flex items-center gap-1.5 rounded-xl bg-white/12 border px-2 py-1 transition-opacity ${
+              className={`inline-flex items-center gap-1 rounded-xl bg-white/12 border px-2 py-1 transition-opacity ${
                 farmGroup === 'breeder'
                   ? 'border-cyan-300/85 bg-white/20'
                   : farmGroup === 'finisher'
@@ -1325,7 +1807,7 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
                   : 'border-white/20'
               }`}
             >
-              <span className="w-2.5 h-2.5 rounded-sm bg-cyan-300 inline-block shrink-0" />
+              <span className="w-2 h-2 rounded-sm bg-cyan-300 inline-block shrink-0" />
               <span>{t.w4BreederShort}</span>
               <span className="font-mono-num text-[10px] text-cyan-100/90">
                 ({breederMetrics.auditedFarms} {farmsUnit} · {breederMetrics.avgScoreBefore}
@@ -1334,7 +1816,7 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
             </div>
 
             <div
-              className={`inline-flex items-center gap-1.5 rounded-xl bg-white/12 border px-2 py-1 transition-opacity ${
+              className={`inline-flex items-center gap-1 rounded-xl bg-white/12 border px-2 py-1 transition-opacity ${
                 farmGroup === 'finisher'
                   ? 'border-amber-300/85 bg-white/20'
                   : farmGroup === 'breeder'
@@ -1342,7 +1824,7 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
                   : 'border-white/20'
               }`}
             >
-              <span className="w-2.5 h-2.5 rounded-sm bg-amber-300 inline-block shrink-0" />
+              <span className="w-2 h-2 rounded-sm bg-amber-300 inline-block shrink-0" />
               <span>{t.w4FinisherShort}</span>
               <span className="font-mono-num text-[10px] text-amber-100/90">
                 ({finisherMetrics.auditedFarms} {farmsUnit} · {finisherMetrics.avgScoreBefore}
@@ -1353,45 +1835,177 @@ const Widget4BreederVsFinisher = memo<Widget4Props>(
         </div>
 
         {/* Panel 1: NC Count (Breeder vs Finisher) | Panel 2: Reply Time (Breeder vs Finisher) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-w-0">
-          <MetricComparisonPanel
-            title={t.w4NcPanelTitle}
-            subtitle={`${t.w4BreederShort} vs ${t.w4FinisherShort} · CR / MA / Mi`}
-            badgeText={`${breederTotalNc} vs ${finisherTotalNc}`}
-            data={ncComparisonData}
-            unitSuffix=""
-            tooltipUnit={` ${t.w5NcUnit}`}
-            yDomainMin={12}
-            farmGroup={farmGroup}
-            isChartAnimActive={isChartAnimActive}
-            t={t}
-            breederGradId="w4NcBreederGrad"
-            finisherGradId="w4NcFinisherGrad"
-            breederStartColor="#67E8F9"
-            breederEndColor="#0EA5E9"
-            finisherStartColor="#FDE68A"
-            finisherEndColor="#F59E0B"
+        {!card.hasData ? (
+          <ComparisonEmptyState
+            title={t.w4EmptyTitle}
+            hint={isTimeFiltered ? t.w4EmptyFilteredHint : t.w4EmptySourceHint}
+            activeFilterLabel={activeFilterLabel}
           />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1 min-w-0">
+            <MetricComparisonPanel
+              title={t.w4NcPanelTitle}
+              subtitle={`${t.w4BreederShort} vs ${t.w4FinisherShort} · CR / MA / Mi`}
+              badgeText={`${breederTotalNc} vs ${finisherTotalNc}`}
+              data={ncComparisonData}
+              unitSuffix=""
+              tooltipUnit={` ${t.w5NcUnit}`}
+              yDomainMin={12}
+              farmGroup={farmGroup}
+              isChartAnimActive={isChartAnimActive}
+              t={t}
+              breederGradId="w4NcBreederGrad"
+              finisherGradId="w4NcFinisherGrad"
+              breederStartColor="#67E8F9"
+              breederEndColor="#0EA5E9"
+              finisherStartColor="#FDE68A"
+              finisherEndColor="#F59E0B"
+            />
 
-          <MetricComparisonPanel
-            title={t.w4ReplyPanelTitle}
-            subtitle={`${t.w4BreederShort} vs ${t.w4FinisherShort} · CR / MA / Mi (${t.priorityModal.daysUnit})`}
-            badgeText={t.priorityModal.daysUnit}
-            data={replyComparisonData}
-            unitSuffix=""
-            tooltipUnit={t.dayShort}
-            yDomainMin={8}
-            farmGroup={farmGroup}
-            isChartAnimActive={isChartAnimActive}
-            t={t}
-            breederGradId="w4ReplyBreederGrad"
-            finisherGradId="w4ReplyFinisherGrad"
-            breederStartColor="#34D399"
-            breederEndColor="#059669"
-            finisherStartColor="#F472B6"
-            finisherEndColor="#DB2777"
-          />
+            <MetricComparisonPanel
+              title={t.w4ReplyPanelTitle}
+              subtitle={`${t.w4BreederShort} vs ${t.w4FinisherShort} · CR / MA / Mi (${t.priorityModal.daysUnit})`}
+              badgeText={t.priorityModal.daysUnit}
+              data={replyComparisonData}
+              unitSuffix=""
+              tooltipUnit={t.dayShort}
+              yDomainMin={8}
+              farmGroup={farmGroup}
+              isChartAnimActive={isChartAnimActive}
+              t={t}
+              breederGradId="w4ReplyBreederGrad"
+              finisherGradId="w4ReplyFinisherGrad"
+              breederStartColor="#34D399"
+              breederEndColor="#059669"
+              finisherStartColor="#F472B6"
+              finisherEndColor="#DB2777"
+            />
+          </div>
+        )}
+      </section>
+    );
+  }
+);
+
+interface WidgetSingleGroupComparisonProps {
+  title: string;
+  card: NormalizedSingleComparisonCard;
+  isExpanded: boolean;
+  isChartAnimActive: boolean;
+  isTimeFiltered: boolean;
+  activeFilterLabel: string | null;
+  t: (typeof TRANSLATIONS)[Language]['overview'];
+  farmsUnit: string;
+  idPrefix: string;
+}
+
+const WidgetSingleGroupComparison = memo<WidgetSingleGroupComparisonProps>(
+  ({
+    title,
+    card,
+    isExpanded,
+    isChartAnimActive,
+    isTimeFiltered,
+    activeFilterLabel,
+    t,
+    farmsUnit,
+    idPrefix,
+  }) => {
+    const ncData = useMemo<SingleGroupBarPoint[]>(
+      () => [
+        { category: 'CR', value: 0, isNa: true },
+        { category: 'MA', value: card.ncMA, isNa: false },
+        { category: 'Mi', value: card.ncMi, isNa: false },
+      ],
+      [card.ncMA, card.ncMi]
+    );
+
+    const replyData = useMemo<SingleGroupBarPoint[]>(
+      () => [
+        { category: 'CR', value: 0, isNa: true },
+        { category: 'MA', value: card.replyMA, isNa: false },
+        { category: 'Mi', value: card.replyMi, isNa: false },
+      ],
+      [card.replyMA, card.replyMi]
+    );
+
+    const totalBadgeText = `${card.farmCount} ${farmsUnit} · ${t.w4TotalLabel} ${card.totalNc} ${t.w4NcShortUnit}`;
+
+    return (
+      <section
+        className={`w-full cobalt-card rounded-3xl p-4 text-white flex flex-col justify-between relative ${
+          isExpanded ? 'elastic-card-expanded' : ''
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2 mb-3 relative z-10">
+          <div className="min-w-0">
+            <h2 className="font-display text-[14.5px] font-bold text-white leading-snug">{title}</h2>
+            <p className="text-[11px] text-blue-100/85 mt-0.5">{t.w4SingleSub}</p>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 px-2 py-1 text-[10.5px] font-semibold text-blue-50 font-mono-num shrink-0">
+            <span className="w-2 h-2 rounded-full bg-cyan-300 inline-block shrink-0" />
+            <span>{totalBadgeText}</span>
+          </div>
         </div>
+
+        {!card.hasData ? (
+          <ComparisonEmptyState
+            title={t.w4EmptyTitle}
+            hint={
+              card.hasSource
+                ? isTimeFiltered
+                  ? t.w4EmptyFilteredHint
+                  : t.w4EmptySourceHint
+                : t.w4EmptySourceHint
+            }
+            activeFilterLabel={activeFilterLabel}
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1 min-w-0">
+            <SingleMetricBarPanel
+              title={t.w4NcPanelTitle}
+              subtitle="CR (N/A) / MA / Mi"
+              badgeText={`${t.w4TotalLabel} ${card.totalNc} ${t.w4NcShortUnit}`}
+              data={ncData}
+              tooltipUnit={` ${t.w5NcUnit}`}
+              yDomainMin={12}
+              isChartAnimActive={isChartAnimActive}
+              t={t}
+              maGradId={`${idPrefix}NcMaGrad`}
+              miGradId={`${idPrefix}NcMiGrad`}
+              maStartColor="#67E8F9"
+              maEndColor="#0EA5E9"
+              miStartColor="#FDE68A"
+              miEndColor="#F59E0B"
+              maLabelColor="#E0F2FE"
+              miLabelColor="#FEF3C7"
+              maTooltipClass="text-sky-300"
+              miTooltipClass="text-amber-300"
+            />
+
+            <SingleMetricBarPanel
+              title={t.w4ReplyPanelTitle}
+              subtitle={`CR (N/A) / MA / Mi (${t.priorityModal.daysUnit})`}
+              badgeText={t.priorityModal.daysUnit}
+              data={replyData}
+              tooltipUnit={t.dayShort}
+              yDomainMin={8}
+              isChartAnimActive={isChartAnimActive}
+              t={t}
+              maGradId={`${idPrefix}ReplyMaGrad`}
+              miGradId={`${idPrefix}ReplyMiGrad`}
+              maStartColor="#34D399"
+              maEndColor="#059669"
+              miStartColor="#F472B6"
+              miEndColor="#DB2777"
+              maLabelColor="#D1FAE5"
+              miLabelColor="#FCE7F3"
+              maTooltipClass="text-emerald-300"
+              miTooltipClass="text-pink-300"
+            />
+          </div>
+        )}
       </section>
     );
   }
@@ -2152,7 +2766,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   // Enable Recharts draw animation only on initial load, then disable permanently for 60fps resize
   const [isChartAnimActive, setIsChartAnimActive] = useState(true);
   const [priorityModalOpen, setPriorityModalOpen] = useState(false);
-  const [selectedCalendarDay, setSelectedCalendarDay] = useState<number | null>(null);
+  const [selectedCalendarDateKey, setSelectedCalendarDateKey] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -2227,22 +2841,57 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [onNavigateTab]
   );
   const handleChangeWeekFilter = useCallback(
-    (weekFilter: 'all' | number) => onUpdateFilter({ weekFilter }),
+    (weekFilter: 'all' | number) =>
+      onUpdateFilter(
+        weekFilter === 'all' ? { weekFilter } : { weekFilter, dateFrom: '', dateTo: '' }
+      ),
+    [onUpdateFilter]
+  );
+  const handleChangeDateFilter = useCallback(
+    (dateVal: string) =>
+      onUpdateFilter(
+        dateVal
+          ? { weekFilter: 'all', dateFrom: dateVal, dateTo: dateVal }
+          : { dateFrom: '', dateTo: '' }
+      ),
     [onUpdateFilter]
   );
 
   const row1Key: 'default' | 'w2' | 'w3' =
     hoveredWidget === 'w2' || hoveredWidget === 'w3' ? hoveredWidget : 'default';
-  const row2Key: 'default' | 'w4' | 'w5' | 'w6' =
-    hoveredWidget === 'w4' || hoveredWidget === 'w5' || hoveredWidget === 'w6'
+  const row2Key: 'default' | 'w4' | 'w4b' | 'w4c' =
+    hoveredWidget === 'w4' || hoveredWidget === 'w4b' || hoveredWidget === 'w4c'
       ? hoveredWidget
       : 'default';
+  const row2bKey: 'default' | 'w5' | 'w6' =
+    hoveredWidget === 'w5' || hoveredWidget === 'w6' ? hoveredWidget : 'default';
   const row3Key: 'default' | 'w9' | 'w10' =
     hoveredWidget === 'w9' || hoveredWidget === 'w10' ? hoveredWidget : 'default';
 
   const row1Weights = ROW1_WEIGHTS[row1Key];
   const row2Weights = ROW2_WEIGHTS[row2Key];
+  const row2bWeights = ROW2B_WEIGHTS[row2bKey];
   const row3Weights = ROW3_WEIGHTS[row3Key];
+
+  const isTimeFiltered = hasActiveTimeFilter(filters);
+  const activeFilterLabel = useMemo(() => {
+    if (typeof filters.weekFilter === 'number' && Number.isFinite(filters.weekFilter)) {
+      const { start, end } = getWeek2027DateRange(filters.weekFilter);
+      return `${shellT.weekPrefix} ${filters.weekFilter} (${formatShortDayMonth(start)}–${formatShortDayMonth(end)})`;
+    }
+    const fromDate = filters.dateFrom ? parseLocalDate(filters.dateFrom) : null;
+    const toDate = filters.dateTo ? parseLocalDate(filters.dateTo) : null;
+    if (fromDate && toDate) {
+      return `${formatShortDayMonth(fromDate)}/${fromDate.getFullYear()} – ${formatShortDayMonth(toDate)}/${toDate.getFullYear()}`;
+    }
+    if (fromDate) {
+      return `${shellT.dateFromLabel}: ${formatShortDayMonth(fromDate)}/${fromDate.getFullYear()}`;
+    }
+    if (toDate) {
+      return `${shellT.dateToLabel}: ${formatShortDayMonth(toDate)}/${toDate.getFullYear()}`;
+    }
+    return null;
+  }, [filters.weekFilter, filters.dateFrom, filters.dateTo, shellT.weekPrefix, shellT.dateFromLabel, shellT.dateToLabel]);
 
   const gcnDonutItems = useMemo<GcnDonutItem[]>(
     () => [
@@ -2317,9 +2966,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     const events: CalendarHighlightItem[] = [];
     data.filteredAllFarms.forEach((f) => {
       if (f.reportSentDate) {
-        const d = new Date(f.reportSentDate);
-        if (!Number.isNaN(d.getTime())) {
+        const d = parseLocalDate(f.reportSentDate);
+        if (d && !isIgnoredEarlyJan2027(d)) {
           events.push({
+            dateKey: toDateKey(d),
             day: d.getDate(),
             label: `${lang === 'th' ? 'กำหนด CAR' : 'Hạn CAR'} ${f.farmName}`,
             type: 'car',
@@ -2330,9 +2980,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     data.filteredGcnRecords.forEach((g) => {
       const exp = g.atdb?.expiredDate || g.attp?.expiredDate;
       if (exp && g.atdb?.daysLeft !== null && g.atdb.daysLeft < 365) {
-        const d = new Date(exp);
-        if (!Number.isNaN(d.getTime())) {
+        const d = parseLocalDate(exp);
+        if (d && !isIgnoredEarlyJan2027(d)) {
           events.push({
+            dateKey: toDateKey(d),
             day: d.getDate(),
             label: `${lang === 'th' ? 'ต่ออายุ GCN' : 'Gia hạn GCN'} ${g.farmName}`,
             type: 'gcn',
@@ -2340,33 +2991,39 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         }
       }
     });
-    if (events.length === 0) {
+    if (!isTimeFiltered && events.length === 0) {
       events.push(
         {
+          dateKey: '2027-01-09',
           day: 9,
           label: `${lang === 'th' ? 'กำหนด CAR ฟาร์ม' : 'Hạn CAR Trại'} PHƯỚC THIỆN`,
           type: 'car',
         },
         {
+          dateKey: '2027-01-17',
           day: 17,
           label: `${lang === 'th' ? 'กำหนด CAR ฟาร์ม' : 'Hạn CAR Trại'} VĨNH THỤ`,
           type: 'car',
         },
         {
+          dateKey: '2027-01-21',
           day: 21,
           label: lang === 'th' ? 'ต่ออายุ ATTP กลุ่มฟาร์มเช่า' : 'Gia hạn ATTP nhóm trại thuê',
           type: 'gcn',
         }
       );
     }
-    return events.slice(0, 6);
-  }, [data.filteredAllFarms, data.filteredGcnRecords, lang]);
+    return events;
+  }, [data.filteredAllFarms, data.filteredGcnRecords, isTimeFiltered, lang]);
 
-  const handleSelectCalendarDay = useCallback((day: number) => setSelectedCalendarDay(day), []);
-  const handleCloseCalendarDayModal = useCallback(() => setSelectedCalendarDay(null), []);
+  const handleSelectCalendarDate = useCallback(
+    (dateKey: string) => setSelectedCalendarDateKey(dateKey),
+    []
+  );
+  const handleCloseCalendarDayModal = useCallback(() => setSelectedCalendarDateKey(null), []);
   const handleNavigateCalendarDayItem = useCallback(
     (tab: 'iqa-car' | 'gcn', gcnStatus?: GcnStatusFilter) => {
-      setSelectedCalendarDay(null);
+      setSelectedCalendarDateKey(null);
       if (tab === 'gcn') {
         onNavigateTab('gcn', gcnStatus || 'all');
       } else {
@@ -2376,16 +3033,16 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [onNavigateTab]
   );
 
-  const highlightDaySet = useMemo(() => {
-    const map = new Map<number, 'car' | 'gcn'>();
+  const highlightDateMap = useMemo(() => {
+    const map = new Map<string, 'car' | 'gcn'>();
     calendarHighlights.forEach((e) => {
-      if (!map.has(e.day)) map.set(e.day, e.type);
+      if (!map.has(e.dateKey)) map.set(e.dateKey, e.type);
     });
     return map;
   }, [calendarHighlights]);
 
   const calendarDayDetailsMap = useMemo(() => {
-    const map = new Map<number, CalendarDayFarmDetail[]>();
+    const map = new Map<string, CalendarDayFarmDetail[]>();
     const alertsByFarm = new Map<string, PriorityAlertItem[]>();
     data.priorityAlerts.items.forEach((al) => {
       const key = al.farmName.trim().toLowerCase();
@@ -2394,17 +3051,18 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       alertsByFarm.set(key, existing);
     });
 
-    const addToDay = (day: number, detail: CalendarDayFarmDetail) => {
-      if (!highlightDaySet.has(day)) return;
-      const list = map.get(day) || [];
+    const addToDate = (dateKey: string, detail: CalendarDayFarmDetail) => {
+      if (!highlightDateMap.has(dateKey)) return;
+      const list = map.get(dateKey) || [];
       list.push(detail);
-      map.set(day, list);
+      map.set(dateKey, list);
     };
 
     data.filteredAllFarms.forEach((f, idx) => {
       if (!f.reportSentDate) return;
-      const d = new Date(f.reportSentDate);
-      if (Number.isNaN(d.getTime())) return;
+      const d = parseLocalDate(f.reportSentDate);
+      if (!d || isIgnoredEarlyJan2027(d)) return;
+      const dateKey = toDateKey(d);
       const day = d.getDate();
       const linkedAlerts = alertsByFarm.get(f.farmName.trim().toLowerCase()) || [];
       const hasRepliedCar =
@@ -2424,8 +3082,9 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         f.replyDaysMi > 0 ? `Mi ${f.replyDaysMi}${t.dayShort}` : '',
       ].filter(Boolean);
 
-      addToDay(day, {
+      addToDate(dateKey, {
         id: `cal-car-${f.farmName}-${idx}`,
+        dateKey,
         day,
         farmName: f.farmName,
         farmType: f.farmType,
@@ -2450,8 +3109,9 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     data.filteredGcnRecords.forEach((g, idx) => {
       const exp = g.atdb?.expiredDate || g.attp?.expiredDate;
       if (!exp || g.atdb?.daysLeft === null || g.atdb.daysLeft >= 365) return;
-      const d = new Date(exp);
-      if (Number.isNaN(d.getTime())) return;
+      const d = parseLocalDate(exp);
+      if (!d || isIgnoredEarlyJan2027(d)) return;
+      const dateKey = toDateKey(d);
       const day = d.getDate();
       const linkedAlerts = alertsByFarm.get(g.farmName.trim().toLowerCase()) || [];
       const atdbLeft = g.atdb?.daysLeft ?? null;
@@ -2476,8 +3136,9 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           ? 'expiringUnder6m'
           : 'expiring6to12m';
 
-      addToDay(day, {
+      addToDate(dateKey, {
         id: `cal-gcn-${g.farmName}-${idx}`,
+        dateKey,
         day,
         farmName: g.farmName,
         farmType: g.farmType,
@@ -2498,18 +3159,19 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       });
     });
 
-    // Fallback in case highlightDaySet came from fallback events when dataset dates were empty
+    // Fallback in case highlightDateMap came from fallback events when dataset dates were empty
     calendarHighlights.forEach((ev, idx) => {
-      const existing = map.get(ev.day);
+      const existing = map.get(ev.dateKey);
       if (existing && existing.length > 0) return;
-      addToDay(ev.day, {
-        id: `cal-fallback-${ev.day}-${idx}`,
+      addToDate(ev.dateKey, {
+        id: `cal-fallback-${ev.dateKey}-${idx}`,
+        dateKey: ev.dateKey,
         day: ev.day,
         farmName: ev.label,
         farmType: ev.type === 'car' ? t.w4BreederFull : t.w9Sub,
         region: 'South',
         type: ev.type,
-        dateStr: `2027-01-${String(ev.day).padStart(2, '0')}`,
+        dateStr: ev.dateKey,
         statusTier: ev.type === 'gcn' ? 'expiring' : 'pending',
         linkedAlerts: [],
         targetTab: ev.type === 'gcn' ? 'gcn' : 'iqa-car',
@@ -2524,11 +3186,11 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       ok: 3,
     };
 
-    map.forEach((list, day) => {
+    map.forEach((list, dateKey) => {
       list.sort(
         (a, b) => tierRank[a.statusTier] - tierRank[b.statusTier] || a.farmName.localeCompare(b.farmName)
       );
-      map.set(day, list);
+      map.set(dateKey, list);
     });
 
     return map;
@@ -2537,15 +3199,18 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     data.filteredAllFarms,
     data.filteredGcnRecords,
     data.priorityAlerts.items,
-    highlightDaySet,
+    highlightDateMap,
     t.dayShort,
     t.w4BreederFull,
     t.w9Sub,
   ]);
 
   const selectedDayItems = useMemo(
-    () => (selectedCalendarDay !== null ? calendarDayDetailsMap.get(selectedCalendarDay) || [] : []),
-    [calendarDayDetailsMap, selectedCalendarDay]
+    () =>
+      selectedCalendarDateKey !== null
+        ? calendarDayDetailsMap.get(selectedCalendarDateKey) || []
+        : [],
+    [calendarDayDetailsMap, selectedCalendarDateKey]
   );
 
   const localizedBeforeAfterSeries = useMemo(
@@ -2606,18 +3271,21 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             allWeeksLabel={shellT.allWeeks}
             weekPrefix={shellT.weekPrefix}
             weekFilter={filters.weekFilter}
+            dateFrom={filters.dateFrom}
+            dateTo={filters.dateTo}
             calendarHighlights={calendarHighlights}
-            highlightDaySet={highlightDaySet}
+            highlightDateMap={highlightDateMap}
             priorityAlerts={data.priorityAlerts}
             onChangeWeekFilter={handleChangeWeekFilter}
+            onChangeDateFilter={handleChangeDateFilter}
             onOpenPriorityModal={handleOpenPriorityModal}
-            onSelectCalendarDay={handleSelectCalendarDay}
+            onSelectCalendarDate={handleSelectCalendarDate}
           />
         </div>
       </div>
 
       {/* =================================================================
-          ROW 2 (3 WIDGETS): Breeder & Finisher Dual Bar Charts | 3-Step & 10 Clauses | NC & Grade Bar Chart
+          ROW 2 (3 COBALT CARDS IN ONE HORIZONTAL ROW): Concentrated | Pre-Stocking | New Intake
       ================================================================== */}
       <div className="elastic-row">
         <div
@@ -2629,18 +3297,62 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           <Widget4BreederVsFinisher
             isExpanded={hoveredWidget === 'w4'}
             isChartAnimActive={isChartAnimActive}
+            isTimeFiltered={isTimeFiltered}
+            activeFilterLabel={activeFilterLabel}
             t={t}
             farmsUnit={farmsUnit}
             farmGroup={filters.farmGroup}
-            breederMetrics={data.breederGroupMetrics}
-            finisherMetrics={data.finisherGroupMetrics}
+            card={data.comparisonCards.concentrated}
           />
         </div>
 
         <div
+          onMouseEnter={() => handleCardEnter('w4b')}
+          onMouseLeave={() => handleCardLeave('w4b')}
+          style={{ '--elastic-flex': row2Weights[1] } as React.CSSProperties}
+          className="elastic-card flex min-w-0"
+        >
+          <WidgetSingleGroupComparison
+            title={t.w4PreStockingTitle}
+            card={data.comparisonCards.preStocking}
+            isExpanded={hoveredWidget === 'w4b'}
+            isChartAnimActive={isChartAnimActive}
+            isTimeFiltered={isTimeFiltered}
+            activeFilterLabel={activeFilterLabel}
+            t={t}
+            farmsUnit={farmsUnit}
+            idPrefix="pre"
+          />
+        </div>
+
+        <div
+          onMouseEnter={() => handleCardEnter('w4c')}
+          onMouseLeave={() => handleCardLeave('w4c')}
+          style={{ '--elastic-flex': row2Weights[2] } as React.CSSProperties}
+          className="elastic-card flex min-w-0"
+        >
+          <WidgetSingleGroupComparison
+            title={t.w4NewIntakeTitle}
+            card={data.comparisonCards.newIntake}
+            isExpanded={hoveredWidget === 'w4c'}
+            isChartAnimActive={isChartAnimActive}
+            isTimeFiltered={isTimeFiltered}
+            activeFilterLabel={activeFilterLabel}
+            t={t}
+            farmsUnit={farmsUnit}
+            idPrefix="intake"
+          />
+        </div>
+      </div>
+
+      {/* =================================================================
+          ROW 2B (2 BALANCED WIDGETS): Control (CAR & 10 Clauses) | Summary (NC & Grade)
+      ================================================================== */}
+      <div className="elastic-row elastic-row-2">
+        <div
           onMouseEnter={() => handleCardEnter('w5')}
           onMouseLeave={() => handleCardLeave('w5')}
-          style={{ '--elastic-flex': row2Weights[1] } as React.CSSProperties}
+          style={{ '--elastic-flex': row2bWeights[0] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
           <Widget5ClausesNc
@@ -2661,7 +3373,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         <div
           onMouseEnter={() => handleCardEnter('w6')}
           onMouseLeave={() => handleCardLeave('w6')}
-          style={{ '--elastic-flex': row2Weights[2] } as React.CSSProperties}
+          style={{ '--elastic-flex': row2bWeights[1] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
           <Widget6GradeAndNc
@@ -2733,7 +3445,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
       {/* Calendar Colored Day Farm Status & Alert Modal */}
       <CalendarDayAlertModal
-        day={selectedCalendarDay}
+        dateKey={selectedCalendarDateKey}
         items={selectedDayItems}
         lang={lang}
         t={t}

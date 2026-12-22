@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { PullCordLogin } from './components/PullCordLogin';
 import { DashboardShell } from './components/DashboardShell';
@@ -8,7 +8,7 @@ import { IqaCarView } from './components/IqaCarView';
 import { ClausesAnalysisView } from './components/ClausesAnalysisView';
 import { GcnCertificatesView } from './components/GcnCertificatesView';
 import { DEFAULT_API_URL, DEFAULT_SHEET_URL, FALLBACK_QMS_DATA } from './data/fallbackData';
-import { computeFilteredQmsData } from './utils/qmsFilters';
+import { buildQmsApiUrl, computeFilteredQmsData } from './utils/qmsFilters';
 import { GcnStatusFilter, GlobalFilters, NavTab, QmsApiPayload } from './types/qms';
 import { Language } from './i18n/translations';
 
@@ -46,6 +46,7 @@ export default function App() {
   const [apiUrl, setApiUrl] = useState<string>(DEFAULT_API_URL);
   const [rawData, setRawData] = useState<QmsApiPayload>(FALLBACK_QMS_DATA);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const fetchSeqRef = useRef(0);
 
   const [filters, setFilters] = useState<GlobalFilters>({
     farmGroup: 'all',
@@ -55,37 +56,60 @@ export default function App() {
     dateTo: '',
   });
 
-  const fetchQmsData = useCallback(async (targetUrl: string) => {
-    setIsSyncing(true);
-    try {
-      const response = await fetch(targetUrl, {
-        method: 'GET',
-        redirect: 'follow',
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const json = (await response.json()) as QmsApiPayload;
-      if (json && json.annualPlan && json.iqaSummary && json.gcnCertificates) {
-        setRawData(json);
-        if (json.meta?.weekly) {
-          setFilters((prev) => ({ ...prev, weekly: json.meta.weekly }));
+  const fetchQmsData = useCallback(
+    async (
+      targetUrl: string,
+      timeParams?: Pick<GlobalFilters, 'weekFilter' | 'dateFrom' | 'dateTo'>
+    ) => {
+      const requestId = ++fetchSeqRef.current;
+      const finalUrl = timeParams ? buildQmsApiUrl(targetUrl, timeParams) : targetUrl;
+      setIsSyncing(true);
+      try {
+        const response = await fetch(finalUrl, {
+          method: 'GET',
+          redirect: 'follow',
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
         }
-      } else {
-        throw new Error('Invalid QMS API payload');
+        const json = (await response.json()) as QmsApiPayload;
+        if (requestId !== fetchSeqRef.current) return;
+        if (json && json.annualPlan && json.iqaSummary && json.gcnCertificates) {
+          setRawData(json);
+          if (json.meta?.weekly) {
+            setFilters((prev) => ({ ...prev, weekly: json.meta.weekly }));
+          }
+        } else {
+          throw new Error('Invalid QMS API payload');
+        }
+      } catch {
+        if (requestId !== fetchSeqRef.current) return;
+        setRawData((prev) => prev || FALLBACK_QMS_DATA);
+      } finally {
+        if (requestId === fetchSeqRef.current) {
+          setIsSyncing(false);
+        }
       }
-    } catch {
-      setRawData((prev) => prev || FALLBACK_QMS_DATA);
-    } finally {
-      setIsSyncing(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     if (isAuthenticated) {
-      fetchQmsData(apiUrl);
+      fetchQmsData(apiUrl, {
+        weekFilter: filters.weekFilter,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+      });
     }
-  }, [isAuthenticated, apiUrl, fetchQmsData]);
+  }, [
+    isAuthenticated,
+    apiUrl,
+    filters.weekFilter,
+    filters.dateFrom,
+    filters.dateTo,
+    fetchQmsData,
+  ]);
 
   const computedData = useMemo(() => computeFilteredQmsData(rawData, filters), [rawData, filters]);
 
@@ -115,9 +139,13 @@ export default function App() {
   const handleSaveApiUrl = useCallback(
     (newUrl: string) => {
       setApiUrl(newUrl);
-      fetchQmsData(newUrl);
+      fetchQmsData(newUrl, {
+        weekFilter: filters.weekFilter,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+      });
     },
-    [fetchQmsData]
+    [fetchQmsData, filters.weekFilter, filters.dateFrom, filters.dateTo]
   );
 
   const handleLogout = useCallback(() => {
@@ -153,7 +181,13 @@ export default function App() {
             isSyncing={isSyncing}
             apiUrl={apiUrl}
             sheetUrl={rawData.meta?.spreadsheetUrl || DEFAULT_SHEET_URL}
-            onRefresh={() => fetchQmsData(apiUrl)}
+            onRefresh={() =>
+              fetchQmsData(apiUrl, {
+                weekFilter: filters.weekFilter,
+                dateFrom: filters.dateFrom,
+                dateTo: filters.dateTo,
+              })
+            }
             onSaveApiUrl={handleSaveApiUrl}
             onLogout={handleLogout}
           >
