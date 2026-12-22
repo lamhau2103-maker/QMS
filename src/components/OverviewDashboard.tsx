@@ -2846,6 +2846,28 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
   useEffect(() => clearHoverTimers, [clearHoverTimers]);
 
+  const handleResetHoverImmediate = useCallback(() => {
+    clearHoverTimers();
+    setHoveredWidget(null);
+  }, [clearHoverTimers]);
+
+  useEffect(() => {
+    const onDocLeave = () => handleResetHoverImmediate();
+    const onWindowBlur = () => handleResetHoverImmediate();
+    document.addEventListener('mouseleave', onDocLeave);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      document.removeEventListener('mouseleave', onDocLeave);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [handleResetHoverImmediate]);
+
+  useEffect(() => {
+    if (priorityModalOpen || selectedCalendarDateKey !== null) {
+      handleResetHoverImmediate();
+    }
+  }, [priorityModalOpen, selectedCalendarDateKey, handleResetHoverImmediate]);
+
   const handleCardEnter = useCallback(
     (id: WidgetId) => {
       clearHoverTimers();
@@ -2856,15 +2878,12 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
     [clearHoverTimers]
   );
 
-  const handleCardLeave = useCallback(
-    (id: WidgetId) => {
-      clearHoverTimers();
-      leaveTimerRef.current = window.setTimeout(() => {
-        setHoveredWidget((prev) => (prev === id ? null : prev));
-      }, 70);
-    },
-    [clearHoverTimers]
-  );
+  const handleCardLeave = useCallback(() => {
+    clearHoverTimers();
+    leaveTimerRef.current = window.setTimeout(() => {
+      setHoveredWidget(null);
+    }, 70);
+  }, [clearHoverTimers]);
 
   // Stable callbacks so React.memo widgets skip re-renders when other cards hover
   const handleNavIqa = useCallback(() => onNavigateTab('iqa-car'), [onNavigateTab]);
@@ -3273,14 +3292,14 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" onMouseLeave={handleResetHoverImmediate}>
       {/* =================================================================
           ROW 1 (2 BALANCED WIDGETS): IQA Before/After | Quick Control & Calendar
       ================================================================== */}
-      <div className="elastic-row elastic-row-2">
+      <div className="elastic-row elastic-row-2" onMouseLeave={handleCardLeave}>
         <div
           onMouseEnter={() => handleCardEnter('w2')}
-          onMouseLeave={() => handleCardLeave('w2')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row1Weights[0] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
@@ -3301,7 +3320,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
         <div
           onMouseEnter={() => handleCardEnter('w3')}
-          onMouseLeave={() => handleCardLeave('w3')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row1Weights[1] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
@@ -3328,10 +3347,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       {/* =================================================================
           ROW 2 (3 COBALT CARDS IN ONE HORIZONTAL ROW): Concentrated | Pre-Stocking | New Intake
       ================================================================== */}
-      <div className="elastic-row">
+      <div className="elastic-row" onMouseLeave={handleCardLeave}>
         <div
           onMouseEnter={() => handleCardEnter('w4')}
-          onMouseLeave={() => handleCardLeave('w4')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row2Weights[0] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
@@ -3349,7 +3368,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
         <div
           onMouseEnter={() => handleCardEnter('w4b')}
-          onMouseLeave={() => handleCardLeave('w4b')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row2Weights[1] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
@@ -3368,7 +3387,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
         <div
           onMouseEnter={() => handleCardEnter('w4c')}
-          onMouseLeave={() => handleCardLeave('w4c')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row2Weights[2] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
@@ -3389,10 +3408,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       {/* =================================================================
           ROW 2B (2 BALANCED WIDGETS): Control (CAR & 10 Clauses) | Summary (NC & Grade)
       ================================================================== */}
-      <div className="elastic-row elastic-row-2">
+      <div className="elastic-row elastic-row-2" onMouseLeave={handleCardLeave}>
         <div
           onMouseEnter={() => handleCardEnter('w5')}
-          onMouseLeave={() => handleCardLeave('w5')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row2bWeights[0] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
@@ -3413,7 +3432,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
         <div
           onMouseEnter={() => handleCardEnter('w6')}
-          onMouseLeave={() => handleCardLeave('w6')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row2bWeights[1] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
@@ -3434,10 +3453,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       {/* =================================================================
           ROW 3 (2 BALANCED WIDGETS): Cobalt GCN Compliance | GCN Status Donut
       ================================================================== */}
-      <div className="elastic-row elastic-row-2">
+      <div className="elastic-row elastic-row-2" onMouseLeave={handleCardLeave}>
         <div
           onMouseEnter={() => handleCardEnter('w9')}
-          onMouseLeave={() => handleCardLeave('w9')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row3Weights[0] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
@@ -3456,7 +3475,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
         <div
           onMouseEnter={() => handleCardEnter('w10')}
-          onMouseLeave={() => handleCardLeave('w10')}
+          onMouseLeave={handleCardLeave}
           style={{ '--elastic-flex': row3Weights[1] } as React.CSSProperties}
           className="elastic-card flex min-w-0"
         >
