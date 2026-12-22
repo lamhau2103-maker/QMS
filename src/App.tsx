@@ -10,6 +10,7 @@ import { ClausesAnalysisView } from './components/ClausesAnalysisView';
 import { GcnCertificatesView } from './components/GcnCertificatesView';
 import { DEFAULT_API_URL, DEFAULT_SHEET_URL } from './data/fallbackData';
 import { buildQmsApiUrl, computeFilteredQmsData } from './utils/qmsFilters';
+import { fetchOutsourcedSheetsFromGoogleSheet } from './utils/outsourcedSheets';
 import { GcnStatusFilter, GlobalFilters, NavTab, QmsApiPayload } from './types/qms';
 import { Language } from './i18n/translations';
 
@@ -168,18 +169,66 @@ export default function App() {
       const finalUrl = appendCacheBuster(baseFinalUrl);
       setIsSyncing(true);
       try {
-        const response = await fetch(finalUrl, {
-          method: 'GET',
-          redirect: 'follow',
-          cache: 'no-store',
-        });
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        const json = (await response.json()) as QmsApiPayload;
+        const [apiResult, outsourcedResult] = await Promise.allSettled([
+          fetch(finalUrl, {
+            method: 'GET',
+            redirect: 'follow',
+            cache: 'no-store',
+          }).then(async (response) => {
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+            return (await response.json()) as QmsApiPayload;
+          }),
+          fetchOutsourcedSheetsFromGoogleSheet(DEFAULT_SHEET_URL),
+        ]);
+
         if (requestId !== fetchSeqRef.current) return;
+
+        if (apiResult.status !== 'fulfilled') {
+          throw apiResult.reason;
+        }
+        const json = apiResult.value;
         if (json && json.annualPlan && json.iqaSummary && json.gcnCertificates) {
-          setRawData(json);
+          let sheetOutsourced =
+            outsourcedResult.status === 'fulfilled' ? outsourcedResult.value : {};
+          const apiHasPre =
+            (Array.isArray(json.preStockingFarms?.farms) &&
+              json.preStockingFarms!.farms!.length > 0) ||
+            (Array.isArray(json.preStockingFarms?.records) &&
+              json.preStockingFarms!.records!.length > 0);
+          const apiHasNew =
+            (Array.isArray(json.newIntakeFarms?.farms) &&
+              json.newIntakeFarms!.farms!.length > 0) ||
+            (Array.isArray(json.newIntakeFarms?.records) &&
+              json.newIntakeFarms!.records!.length > 0);
+
+          if (
+            (!apiHasPre || !apiHasNew) &&
+            json.meta?.spreadsheetUrl &&
+            json.meta.spreadsheetUrl !== DEFAULT_SHEET_URL
+          ) {
+            try {
+              sheetOutsourced = await fetchOutsourcedSheetsFromGoogleSheet(
+                json.meta.spreadsheetUrl
+              );
+              if (requestId !== fetchSeqRef.current) return;
+            } catch {
+              // keep previous sheet result
+            }
+          }
+
+          const mergedPayload: QmsApiPayload = {
+            ...json,
+            preStockingFarms: apiHasPre
+              ? json.preStockingFarms
+              : sheetOutsourced.preStockingFarms || json.preStockingFarms,
+            newIntakeFarms: apiHasNew
+              ? json.newIntakeFarms
+              : sheetOutsourced.newIntakeFarms || json.newIntakeFarms,
+          };
+
+          setRawData(mergedPayload);
           lastFetchedKeyRef.current = reqKey;
           lastFetchedAtRef.current = Date.now();
           if (json.meta?.weekly) {

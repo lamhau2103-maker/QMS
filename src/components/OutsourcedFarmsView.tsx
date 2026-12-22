@@ -105,7 +105,8 @@ function getLegalBadgeTone(rawValue: string): string {
     val.includes('no') ||
     val.includes('ขาด') ||
     val.includes('หมดอายุ') ||
-    val.includes('ยังไม่')
+    val.includes('ยังไม่') ||
+    val.includes('ไม่มี')
   ) {
     return 'bg-rose-50 text-rose-700 border-rose-200';
   }
