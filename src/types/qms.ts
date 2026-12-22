@@ -1,4 +1,6 @@
-export type NavTab = 'overview' | 'annual-plan' | 'iqa-car' | 'clauses' | 'gcn';
+export type NavTab = 'overview' | 'outsourced' | 'annual-plan' | 'iqa-car' | 'clauses' | 'gcn';
+
+export type OutsourcedFilter = 'all' | 'preStocking' | 'newIntake';
 
 export type FarmGroupFilter = 'all' | 'breeder' | 'finisher';
 export type RegionFilter = 'all' | 'North' | 'Central' | 'South';
@@ -271,13 +273,16 @@ export interface NormalizedSingleComparisonCard {
   subtitle?: string;
   supportsBreedSplit: false;
   farmCount: number;
-  ncCR: number | null;
+  ncCR: number;
   ncMA: number;
   ncMi: number;
   totalNc: number;
-  replyCR: number | null;
+  replyCR: number;
   replyMA: number;
   replyMi: number;
+  avgReportDays: number;
+  avgReplyDaysAll: number;
+  hasCrData: boolean;
   avgScoreBefore: number;
   avgScoreAfter: number;
   hasSource: boolean;
@@ -288,6 +293,52 @@ export interface NormalizedComparisonCards {
   concentrated: NormalizedConcentratedComparisonCard;
   preStocking: NormalizedSingleComparisonCard;
   newIntake: NormalizedSingleComparisonCard;
+}
+
+export interface OutsourcedLegalDocs {
+  envPermit: string;
+  readiness: string;
+  atdb: string;
+}
+
+export interface OutsourcedFarmRecord {
+  seq: number;
+  sourceGroup: 'preStocking' | 'newIntake';
+  farmName: string;
+  ownerName: string;
+  region: string;
+  scale: number;
+  auditDate: string | null;
+  reportSentDate: string | null;
+  scoreBefore: number;
+  scoreAfter: number;
+  nc: NcBreakdown;
+  clauses: [number, number, number, number, number];
+  reportDays: number;
+  replyDaysMA: number;
+  replyDaysMi: number;
+  legalDocs: OutsourcedLegalDocs;
+}
+
+export interface OutsourcedFarmGroupKpi {
+  totalFarms: number;
+  auditedFarms: number;
+  avgScoreBefore: number;
+  avgScoreAfter: number;
+  totalNC: number;
+  ncCR: number;
+  ncMA: number;
+  ncMi: number;
+  avgReportDays: number;
+  avgReplyDaysMA: number;
+  avgReplyDaysMi: number;
+}
+
+export interface RawOutsourcedFarmGroup {
+  groupLabel?: string;
+  kpi?: Partial<OutsourcedFarmGroupKpi> & Record<string, unknown>;
+  farms?: Array<Record<string, unknown>>;
+  records?: Array<Record<string, unknown>>;
 }
 
 export interface QmsApiPayload {
@@ -319,6 +370,8 @@ export interface QmsApiPayload {
   };
   breederFarms: FarmGroupData;
   finisherFarms: FarmGroupData;
+  preStockingFarms?: RawOutsourcedFarmGroup;
+  newIntakeFarms?: RawOutsourcedFarmGroup;
   comparisonCards?: ComparisonCardsPayload;
   gcnCertificates: {
     summary: GcnSummary;

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { PullCordLogin } from './components/PullCordLogin';
 import { DashboardShell } from './components/DashboardShell';
 import { OverviewDashboard } from './components/OverviewDashboard';
+import { OutsourcedFarmsView } from './components/OutsourcedFarmsView';
 import { AnnualPlanView } from './components/AnnualPlanView';
 import { IqaCarView } from './components/IqaCarView';
 import { ClausesAnalysisView } from './components/ClausesAnalysisView';
@@ -335,6 +336,10 @@ export default function App() {
                 onNavigateTab={handleNavigateTab}
                 weeklyOptions={weeklyOptions}
               />
+            )}
+
+            {activeTab === 'outsourced' && (
+              <OutsourcedFarmsView lang={lang} data={computedData} />
             )}
 
             {activeTab === 'annual-plan' && (

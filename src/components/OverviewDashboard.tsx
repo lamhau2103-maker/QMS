@@ -1583,7 +1583,8 @@ const renderSingleGroupBarLabel = (
   points: SingleGroupBarPoint[],
   naLabel: string,
   maFill: string,
-  miFill: string
+  miFill: string,
+  crFill = '#FECDD3'
 ) => {
   const { x, y, width, value, index } = labelProps;
   if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number') {
@@ -1620,7 +1621,7 @@ const renderSingleGroupBarLabel = (
   }
   const numVal = Number(value ?? 0);
   if (Number.isNaN(numVal)) return null;
-  const fill = pt?.category === 'Mi' ? miFill : maFill;
+  const fill = pt?.category === 'CR' ? crFill : pt?.category === 'Mi' ? miFill : maFill;
   return (
     <text
       x={x + width / 2}
@@ -1679,6 +1680,10 @@ const SingleMetricBarPanel: React.FC<SingleMetricBarPanelProps> = ({
           barCategoryGap="24%"
         >
           <defs>
+            <linearGradient id={`${maGradId}_cr`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FDA4AF" />
+              <stop offset="100%" stopColor="#F43F5E" />
+            </linearGradient>
             <linearGradient id={maGradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={maStartColor} />
               <stop offset="100%" stopColor={maEndColor} />
@@ -1723,15 +1728,19 @@ const SingleMetricBarPanel: React.FC<SingleMetricBarPanelProps> = ({
                   </div>
                 );
               }
+              const colorClass =
+                pt.category === 'CR'
+                  ? 'text-rose-300'
+                  : pt.category === 'Mi'
+                  ? miTooltipClass
+                  : maTooltipClass;
               return (
                 <div className="rounded-xl bg-slate-900/95 border border-white/20 px-3 py-2 text-xs text-white shadow-xl">
                   <div className="font-bold text-cyan-200 mb-1">
                     {title} · {pt.category}
                   </div>
                   <div className="flex items-center justify-between gap-3 font-mono-num">
-                    <span className={pt.category === 'Mi' ? miTooltipClass : maTooltipClass}>
-                      {pt.category}:
-                    </span>
+                    <span className={colorClass}>{pt.category}:</span>
                     <strong>
                       {pt.value}
                       {tooltipUnit}
@@ -1753,6 +1762,8 @@ const SingleMetricBarPanel: React.FC<SingleMetricBarPanelProps> = ({
                 fill={
                   entry.isNa
                     ? 'transparent'
+                    : entry.category === 'CR'
+                    ? `url(#${maGradId}_cr)`
                     : entry.category === 'MA'
                     ? `url(#${maGradId})`
                     : `url(#${miGradId})`
@@ -1952,23 +1963,26 @@ const WidgetSingleGroupComparison = memo<WidgetSingleGroupComparisonProps>(
   }) => {
     const ncData = useMemo<SingleGroupBarPoint[]>(
       () => [
-        { category: 'CR', value: 0, isNa: true },
+        { category: 'CR', value: card.ncCR, isNa: !card.hasCrData },
         { category: 'MA', value: card.ncMA, isNa: false },
         { category: 'Mi', value: card.ncMi, isNa: false },
       ],
-      [card.ncMA, card.ncMi]
+      [card.hasCrData, card.ncCR, card.ncMA, card.ncMi]
     );
 
     const replyData = useMemo<SingleGroupBarPoint[]>(
       () => [
-        { category: 'CR', value: 0, isNa: true },
+        { category: 'CR', value: card.replyCR, isNa: !card.hasCrData },
         { category: 'MA', value: card.replyMA, isNa: false },
         { category: 'Mi', value: card.replyMi, isNa: false },
       ],
-      [card.replyMA, card.replyMi]
+      [card.hasCrData, card.replyCR, card.replyMA, card.replyMi]
     );
 
+    const scoreDelta = Number((card.avgScoreAfter - card.avgScoreBefore).toFixed(1));
     const totalBadgeText = `${card.farmCount} ${farmsUnit} · ${t.w4TotalLabel} ${card.totalNc} ${t.w4NcShortUnit}`;
+    const subAxisLabel = card.hasCrData ? 'CR / MA / Mi' : 'CR (N/A) / MA / Mi';
+    const avgReplyDisplay = card.avgReplyDaysAll > 0 ? card.avgReplyDaysAll : card.avgReportDays;
 
     return (
       <section
@@ -1976,7 +1990,7 @@ const WidgetSingleGroupComparison = memo<WidgetSingleGroupComparisonProps>(
           isExpanded ? 'elastic-card-expanded' : ''
         }`}
       >
-        <div className="flex flex-wrap items-start justify-between gap-2 mb-3 relative z-10">
+        <div className="flex flex-wrap items-start justify-between gap-2 mb-2 relative z-10">
           <div className="min-w-0">
             <h2 className="font-display text-[14.5px] font-bold text-white leading-snug">{title}</h2>
             <p className="text-[11px] text-blue-100/85 mt-0.5">{t.w4SingleSub}</p>
@@ -1988,63 +2002,92 @@ const WidgetSingleGroupComparison = memo<WidgetSingleGroupComparisonProps>(
           </div>
         </div>
 
-        {!card.hasData ? (
-          <ComparisonEmptyState
-            title={t.w4EmptyTitle}
-            hint={
-              card.hasSource
-                ? isTimeFiltered
-                  ? t.w4EmptyFilteredHint
-                  : t.w4EmptySourceHint
-                : t.w4EmptySourceHint
-            }
-            activeFilterLabel={activeFilterLabel}
-          />
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1 min-w-0">
-            <SingleMetricBarPanel
-              title={t.w4NcPanelTitle}
-              subtitle="CR (N/A) / MA / Mi"
-              badgeText={`${t.w4TotalLabel} ${card.totalNc} ${t.w4NcShortUnit}`}
-              data={ncData}
-              tooltipUnit={` ${t.w5NcUnit}`}
-              yDomainMin={12}
-              isChartAnimActive={isChartAnimActive}
-              t={t}
-              maGradId={`${idPrefix}NcMaGrad`}
-              miGradId={`${idPrefix}NcMiGrad`}
-              maStartColor="#67E8F9"
-              maEndColor="#0EA5E9"
-              miStartColor="#FDE68A"
-              miEndColor="#F59E0B"
-              maLabelColor="#E0F2FE"
-              miLabelColor="#FEF3C7"
-              maTooltipClass="text-sky-300"
-              miTooltipClass="text-amber-300"
-            />
+        {/* Compact KPI Strip: Score Before -> After, NC Breakdown, Avg Reply Days */}
+        <div className="grid grid-cols-3 gap-1.5 mb-2.5 text-[10.5px] relative z-10">
+          <div className="rounded-xl bg-white/10 border border-white/18 px-2 py-1.5 min-w-0">
+            <div className="text-[9.5px] text-blue-100/80 truncate">{t.w4ScoreLabel}</div>
+            <div className="font-mono-num font-bold text-white truncate">
+              {card.avgScoreBefore}%→{card.avgScoreAfter}%
+              {scoreDelta > 0 && (
+                <span className="ml-1 text-emerald-300 text-[9.5px]">+{scoreDelta}</span>
+              )}
+            </div>
+          </div>
 
-            <SingleMetricBarPanel
-              title={t.w4ReplyPanelTitle}
-              subtitle={`CR (N/A) / MA / Mi (${t.priorityModal.daysUnit})`}
-              badgeText={t.priorityModal.daysUnit}
-              data={replyData}
-              tooltipUnit={t.dayShort}
-              yDomainMin={8}
-              isChartAnimActive={isChartAnimActive}
-              t={t}
-              maGradId={`${idPrefix}ReplyMaGrad`}
-              miGradId={`${idPrefix}ReplyMiGrad`}
-              maStartColor="#34D399"
-              maEndColor="#059669"
-              miStartColor="#F472B6"
-              miEndColor="#DB2777"
-              maLabelColor="#D1FAE5"
-              miLabelColor="#FCE7F3"
-              maTooltipClass="text-emerald-300"
-              miTooltipClass="text-pink-300"
-            />
+          <div className="rounded-xl bg-white/10 border border-white/18 px-2 py-1.5 min-w-0">
+            <div className="text-[9.5px] text-blue-100/80 truncate">
+              {t.w4TotalLabel} {t.w4NcShortUnit}
+            </div>
+            <div className="font-mono-num font-bold text-amber-200 truncate">
+              {card.ncCR}/{card.ncMA}/{card.ncMi}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white/10 border border-white/18 px-2 py-1.5 min-w-0">
+            <div className="text-[9.5px] text-blue-100/80 truncate">{t.w4AvgReplyShort}</div>
+            <div className="font-mono-num font-bold text-cyan-200 truncate">
+              {avgReplyDisplay}
+              {t.dayShort}
+            </div>
+          </div>
+        </div>
+
+        {!card.hasData && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-white/12 border border-white/20 px-2.5 py-1 text-[10px] text-blue-50/90 relative z-10">
+            <span className="truncate">
+              {card.hasSource && isTimeFiltered ? t.w4EmptyFilteredHint : t.w4PendingApiHint}
+            </span>
+            {activeFilterLabel && (
+              <span className="font-mono-num font-semibold text-cyan-200 shrink-0">
+                {activeFilterLabel}
+              </span>
+            )}
           </div>
         )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1 min-w-0">
+          <SingleMetricBarPanel
+            title={t.w4NcPanelTitle}
+            subtitle={subAxisLabel}
+            badgeText={`${t.w4TotalLabel} ${card.totalNc} ${t.w4NcShortUnit}`}
+            data={ncData}
+            tooltipUnit={` ${t.w5NcUnit}`}
+            yDomainMin={12}
+            isChartAnimActive={isChartAnimActive}
+            t={t}
+            maGradId={`${idPrefix}NcMaGrad`}
+            miGradId={`${idPrefix}NcMiGrad`}
+            maStartColor="#67E8F9"
+            maEndColor="#0EA5E9"
+            miStartColor="#FDE68A"
+            miEndColor="#F59E0B"
+            maLabelColor="#E0F2FE"
+            miLabelColor="#FEF3C7"
+            maTooltipClass="text-sky-300"
+            miTooltipClass="text-amber-300"
+          />
+
+          <SingleMetricBarPanel
+            title={t.w4ReplyPanelTitle}
+            subtitle={`${subAxisLabel} (${t.priorityModal.daysUnit})`}
+            badgeText={t.priorityModal.daysUnit}
+            data={replyData}
+            tooltipUnit={t.dayShort}
+            yDomainMin={8}
+            isChartAnimActive={isChartAnimActive}
+            t={t}
+            maGradId={`${idPrefix}ReplyMaGrad`}
+            miGradId={`${idPrefix}ReplyMiGrad`}
+            maStartColor="#34D399"
+            maEndColor="#059669"
+            miStartColor="#F472B6"
+            miEndColor="#DB2777"
+            maLabelColor="#D1FAE5"
+            miLabelColor="#FCE7F3"
+            maTooltipClass="text-emerald-300"
+            miTooltipClass="text-pink-300"
+          />
+        </div>
       </section>
     );
   }

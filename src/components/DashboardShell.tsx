@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
+  Building2,
   Calendar,
   CalendarCheck2,
   ClipboardCheck,
@@ -77,6 +78,12 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
       label: t.nav.overview.label,
       shortDesc: t.nav.overview.desc,
       icon: LayoutDashboard,
+    },
+    {
+      id: 'outsourced',
+      label: t.nav.outsourced.label,
+      shortDesc: t.nav.outsourced.desc,
+      icon: Building2,
     },
     {
       id: 'annual-plan',

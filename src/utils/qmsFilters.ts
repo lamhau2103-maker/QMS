@@ -15,10 +15,13 @@ import {
   NormalizedComparisonCards,
   NormalizedConcentratedComparisonCard,
   NormalizedSingleComparisonCard,
+  OutsourcedFarmGroupKpi,
+  OutsourcedFarmRecord,
   PriorityAlertItem,
   PriorityAlertsSummary,
   QmsApiPayload,
   RawComparisonCard,
+  RawOutsourcedFarmGroup,
 } from '../types/qms';
 
 export const MONTHS_SHORT = [
@@ -353,6 +356,11 @@ export interface ComputedQmsData {
   breederGroupMetrics: FarmGroupComparisonMetrics;
   finisherGroupMetrics: FarmGroupComparisonMetrics;
   comparisonCards: NormalizedComparisonCards;
+  preStockingFarms: OutsourcedFarmRecord[];
+  newIntakeFarms: OutsourcedFarmRecord[];
+  preStockingKpi: OutsourcedFarmGroupKpi;
+  newIntakeKpi: OutsourcedFarmGroupKpi;
+  hasOutsourcedSource: boolean;
   filteredGcnRecords: GcnRecord[];
   gcnSummary: GcnSummary;
   gcnValidCompliancePct: number;
@@ -774,22 +782,316 @@ function normalizeConcentratedCard(
   };
 }
 
+const EMPTY_OUTSOURCED_KPI: OutsourcedFarmGroupKpi = {
+  totalFarms: 0,
+  auditedFarms: 0,
+  avgScoreBefore: 0,
+  avgScoreAfter: 0,
+  totalNC: 0,
+  ncCR: 0,
+  ncMA: 0,
+  ncMi: 0,
+  avgReportDays: 0,
+  avgReplyDaysMA: 0,
+  avgReplyDaysMi: 0,
+};
+
+function toStringField(value: unknown): string {
+  if (typeof value === 'string') return normalizeText(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return '';
+}
+
+function normalizeOutsourcedClauses(rec: Record<string, unknown>): [number, number, number, number, number] {
+  const rawArr = Array.isArray(rec.clauses)
+    ? rec.clauses
+    : Array.isArray(rec.clauses5)
+    ? rec.clauses5
+    : null;
+  if (rawArr) {
+    return [
+      toFiniteNumber(rawArr[0], 0),
+      toFiniteNumber(rawArr[1], 0),
+      toFiniteNumber(rawArr[2], 0),
+      toFiniteNumber(rawArr[3], 0),
+      toFiniteNumber(rawArr[4], 0),
+    ];
+  }
+  const obj =
+    (rec.clauseBreakdown as Record<string, unknown> | undefined) ||
+    (rec.clauses as Record<string, unknown> | undefined) ||
+    (rec.ncByClause as Record<string, unknown> | undefined) ||
+    null;
+  if (obj && typeof obj === 'object') {
+    return [
+      toFiniteNumber(obj.CU ?? obj.c1 ?? obj.clause1 ?? obj['1'], 0),
+      toFiniteNumber(obj.CV ?? obj.c2 ?? obj.clause2 ?? obj['2'], 0),
+      toFiniteNumber(obj.CW ?? obj.c3 ?? obj.clause3 ?? obj['3'], 0),
+      toFiniteNumber(obj.CX ?? obj.c4 ?? obj.clause4 ?? obj['4'], 0),
+      toFiniteNumber(obj.CY ?? obj.c5 ?? obj.clause5 ?? obj['5'], 0),
+    ];
+  }
+  return [
+    toFiniteNumber(rec.clause1 ?? rec.cu ?? rec.CU, 0),
+    toFiniteNumber(rec.clause2 ?? rec.cv ?? rec.CV, 0),
+    toFiniteNumber(rec.clause3 ?? rec.cw ?? rec.CW, 0),
+    toFiniteNumber(rec.clause4 ?? rec.cx ?? rec.CX, 0),
+    toFiniteNumber(rec.clause5 ?? rec.cy ?? rec.CY, 0),
+  ];
+}
+
+function normalizeOutsourcedScore(val: unknown): number {
+  const num = toFiniteNumber(val, 0);
+  if (num > 0 && num <= 1) {
+    return Number((num * 100).toFixed(1));
+  }
+  return Number(num.toFixed(1));
+}
+
+function normalizeOutsourcedFarmRecord(
+  rec: Record<string, unknown>,
+  idx: number,
+  sourceGroup: 'preStocking' | 'newIntake'
+): OutsourcedFarmRecord {
+  const ncObj = (rec.nc as Record<string, unknown> | undefined) || {};
+  const replyObj = (rec.replyDays as Record<string, unknown> | undefined) || {};
+  const legalObj =
+    (rec.legalDocs as Record<string, unknown> | undefined) ||
+    (rec.legal as Record<string, unknown> | undefined) ||
+    (rec.compliance as Record<string, unknown> | undefined) ||
+    {};
+
+  const ncCR = toFiniteNumber(ncObj.CR ?? rec.ncCR, 0);
+  const ncMA = toFiniteNumber(ncObj.MA ?? rec.ncMA, 0);
+  const ncMi = toFiniteNumber(ncObj.Mi ?? rec.ncMi, 0);
+  const rawTotal = ncObj.total ?? rec.totalNC ?? rec.totalNc;
+  const total = toFiniteNumber(rawTotal, ncCR + ncMA + ncMi);
+
+  return {
+    seq: toFiniteNumber(rec.seq ?? rec.no ?? rec.stt, idx + 1),
+    sourceGroup,
+    farmName: toStringField(rec.farmName ?? rec.name ?? rec.farm) || `#${idx + 1}`,
+    ownerName: toStringField(rec.ownerName ?? rec.owner ?? rec.farmOwner ?? rec.manager),
+    region: toStringField(rec.region ?? rec.area ?? rec.zone) || 'South',
+    scale: toFiniteNumber(rec.scale ?? rec.capacity ?? rec.headCount ?? rec.pigs ?? rec.pigCount, 0),
+    auditDate: toStringField(rec.auditDate ?? rec.evaluationDate ?? rec.date) || null,
+    reportSentDate: toStringField(rec.reportSentDate ?? rec.reportDate) || null,
+    scoreBefore: normalizeOutsourcedScore(rec.scoreBefore ?? rec.beforeScore ?? rec.scorePre),
+    scoreAfter: normalizeOutsourcedScore(rec.scoreAfter ?? rec.afterScore ?? rec.scorePost),
+    nc: {
+      CR: ncCR,
+      MA: ncMA,
+      Mi: ncMi,
+      total,
+    },
+    clauses: normalizeOutsourcedClauses(rec),
+    reportDays: Number(
+      toFiniteNumber(rec.reportDays ?? replyObj.report ?? rec.replyDaysCR ?? rec.sendReportDays, 0).toFixed(1)
+    ),
+    replyDaysMA: Number(
+      toFiniteNumber(rec.replyDaysMA ?? replyObj.MA ?? rec.replyMA, 0).toFixed(1)
+    ),
+    replyDaysMi: Number(
+      toFiniteNumber(rec.replyDaysMi ?? replyObj.Mi ?? rec.replyMi, 0).toFixed(1)
+    ),
+    legalDocs: {
+      envPermit: toStringField(
+        legalObj.envPermit ?? legalObj.environment ?? legalObj.MT ?? legalObj.mt ?? rec.envPermit ?? rec.mt ?? rec.environmentPermit
+      ),
+      readiness: toStringField(
+        legalObj.readiness ?? legalObj.ready ?? rec.readiness ?? rec.readyStatus ?? rec.sanSang
+      ),
+      atdb: toStringField(
+        legalObj.atdb ?? legalObj.ATDB ?? rec.atdb ?? rec.atdbStatus
+      ),
+    },
+  };
+}
+
+function outsourcedRecordMatchesTimeFilter(
+  rec: OutsourcedFarmRecord,
+  filters: GlobalFilters
+): boolean {
+  const candidates = [parseLocalDate(rec.auditDate), parseLocalDate(rec.reportSentDate)].filter(
+    (d): d is Date => d !== null
+  );
+  if (candidates.length > 0 && candidates.every(isIgnoredEarlyJan2027)) {
+    return false;
+  }
+  const hasFilter = hasActiveTimeFilter(filters);
+  if (!hasFilter) return true;
+  if (candidates.length === 0) return false;
+
+  if (filters.weekFilter !== 'all') {
+    const { start, end } = getWeek2027DateRange(filters.weekFilter);
+    return candidates.some((d) => !isIgnoredEarlyJan2027(d) && d >= start && d <= end);
+  }
+  const fromDate = filters.dateFrom ? parseLocalDate(filters.dateFrom) : null;
+  const toDate = filters.dateTo ? parseLocalDate(filters.dateTo) : null;
+  if (fromDate) fromDate.setHours(0, 0, 0, 0);
+  if (toDate) toDate.setHours(23, 59, 59, 999);
+  return candidates.some((d) => {
+    if (isIgnoredEarlyJan2027(d)) return false;
+    if (fromDate && d < fromDate) return false;
+    if (toDate && d > toDate) return false;
+    return true;
+  });
+}
+
+function computeOutsourcedKpiFromRecords(
+  farms: OutsourcedFarmRecord[],
+  rawKpi: (Partial<OutsourcedFarmGroupKpi> & Record<string, unknown>) | undefined,
+  isTimeFiltered: boolean
+): OutsourcedFarmGroupKpi {
+  if (!isTimeFiltered && rawKpi && farms.length === 0) {
+    const ncCR = toFiniteNumber(rawKpi.ncCR, 0);
+    const ncMA = toFiniteNumber(rawKpi.ncMA, 0);
+    const ncMi = toFiniteNumber(rawKpi.ncMi, 0);
+    const totalNC = toFiniteNumber(rawKpi.totalNC ?? rawKpi.totalNc, ncCR + ncMA + ncMi);
+    return {
+      totalFarms: toFiniteNumber(rawKpi.totalFarms, 0),
+      auditedFarms: toFiniteNumber(rawKpi.auditedFarms, 0),
+      avgScoreBefore: normalizeOutsourcedScore(rawKpi.avgScoreBefore),
+      avgScoreAfter: normalizeOutsourcedScore(rawKpi.avgScoreAfter),
+      totalNC,
+      ncCR,
+      ncMA,
+      ncMi,
+      avgReportDays: Number(toFiniteNumber(rawKpi.avgReportDays, 0).toFixed(1)),
+      avgReplyDaysMA: Number(toFiniteNumber(rawKpi.avgReplyDaysMA ?? rawKpi.avgReplyMA, 0).toFixed(1)),
+      avgReplyDaysMi: Number(toFiniteNumber(rawKpi.avgReplyDaysMi ?? rawKpi.avgReplyMi, 0).toFixed(1)),
+    };
+  }
+
+  const ncCR = farms.reduce((s, f) => s + f.nc.CR, 0);
+  const ncMA = farms.reduce((s, f) => s + f.nc.MA, 0);
+  const ncMi = farms.reduce((s, f) => s + f.nc.Mi, 0);
+  const totalNC = farms.reduce((s, f) => s + f.nc.total, 0) || ncCR + ncMA + ncMi;
+
+  const avgScoreBefore = avgPositiveNumbers(farms.map((f) => f.scoreBefore));
+  const avgScoreAfter = avgPositiveNumbers(farms.map((f) => f.scoreAfter));
+  const avgReportDays = avgPositiveNumbers(farms.map((f) => f.reportDays));
+  const avgReplyDaysMA = avgPositiveNumbers(farms.map((f) => f.replyDaysMA));
+  const avgReplyDaysMi = avgPositiveNumbers(farms.map((f) => f.replyDaysMi));
+
+  if (!isTimeFiltered && rawKpi) {
+    return {
+      totalFarms: toFiniteNumber(rawKpi.totalFarms, farms.length),
+      auditedFarms: toFiniteNumber(rawKpi.auditedFarms, farms.length),
+      avgScoreBefore: rawKpi.avgScoreBefore !== undefined ? normalizeOutsourcedScore(rawKpi.avgScoreBefore) : avgScoreBefore,
+      avgScoreAfter: rawKpi.avgScoreAfter !== undefined ? normalizeOutsourcedScore(rawKpi.avgScoreAfter) : avgScoreAfter,
+      totalNC: rawKpi.totalNC !== undefined || rawKpi.totalNc !== undefined ? toFiniteNumber(rawKpi.totalNC ?? rawKpi.totalNc, totalNC) : totalNC,
+      ncCR: rawKpi.ncCR !== undefined ? toFiniteNumber(rawKpi.ncCR, ncCR) : ncCR,
+      ncMA: rawKpi.ncMA !== undefined ? toFiniteNumber(rawKpi.ncMA, ncMA) : ncMA,
+      ncMi: rawKpi.ncMi !== undefined ? toFiniteNumber(rawKpi.ncMi, ncMi) : ncMi,
+      avgReportDays: rawKpi.avgReportDays !== undefined ? Number(toFiniteNumber(rawKpi.avgReportDays, avgReportDays).toFixed(1)) : avgReportDays,
+      avgReplyDaysMA: rawKpi.avgReplyDaysMA !== undefined ? Number(toFiniteNumber(rawKpi.avgReplyDaysMA, avgReplyDaysMA).toFixed(1)) : avgReplyDaysMA,
+      avgReplyDaysMi: rawKpi.avgReplyDaysMi !== undefined ? Number(toFiniteNumber(rawKpi.avgReplyDaysMi, avgReplyDaysMi).toFixed(1)) : avgReplyDaysMi,
+    };
+  }
+
+  return {
+    totalFarms: farms.length,
+    auditedFarms: farms.length,
+    avgScoreBefore,
+    avgScoreAfter,
+    totalNC,
+    ncCR,
+    ncMA,
+    ncMi,
+    avgReportDays,
+    avgReplyDaysMA,
+    avgReplyDaysMi,
+  };
+}
+
+function normalizeOutsourcedGroup(
+  rawGroup: RawOutsourcedFarmGroup | undefined,
+  fallbackRecords: ComparisonCardRecord[] | undefined,
+  sourceGroup: 'preStocking' | 'newIntake',
+  filters: GlobalFilters,
+  isTimeFiltered: boolean
+): { farms: OutsourcedFarmRecord[]; kpi: OutsourcedFarmGroupKpi; hasSource: boolean } {
+  const rawList = Array.isArray(rawGroup?.farms)
+    ? rawGroup!.farms
+    : Array.isArray(rawGroup?.records)
+    ? rawGroup!.records
+    : Array.isArray(fallbackRecords)
+    ? (fallbackRecords as unknown as Array<Record<string, unknown>>)
+    : null;
+
+  const hasSource = Boolean(rawGroup) || Boolean(rawList && rawList.length > 0);
+  if (!rawList) {
+    return {
+      farms: [],
+      kpi: rawGroup?.kpi
+        ? computeOutsourcedKpiFromRecords([], rawGroup.kpi, isTimeFiltered)
+        : EMPTY_OUTSOURCED_KPI,
+      hasSource,
+    };
+  }
+
+  const normalizedAll = rawList.map((r, i) => normalizeOutsourcedFarmRecord(r, i, sourceGroup));
+  const filtered = normalizedAll.filter((r) => outsourcedRecordMatchesTimeFilter(r, filters));
+  const kpi = computeOutsourcedKpiFromRecords(filtered, rawGroup?.kpi, isTimeFiltered);
+  return { farms: filtered, kpi, hasSource };
+}
+
 function normalizeSingleCard(
   rawCard: RawComparisonCard | undefined,
+  fallbackFarms: OutsourcedFarmRecord[],
+  fallbackKpi: OutsourcedFarmGroupKpi,
+  hasFallbackSource: boolean,
   filters: GlobalFilters,
   isTimeFiltered: boolean
 ): NormalizedSingleComparisonCard {
+  const buildFromKpi = (kpi: OutsourcedFarmGroupKpi, hasSource: boolean): NormalizedSingleComparisonCard => {
+    const avgReplyDaysAll = avgPositiveNumbers([kpi.avgReplyDaysMA, kpi.avgReplyDaysMi]);
+    const hasCrData = kpi.ncCR > 0;
+    return {
+      title: rawCard?.title,
+      subtitle: rawCard?.subtitle,
+      supportsBreedSplit: false,
+      farmCount: kpi.auditedFarms || kpi.totalFarms || fallbackFarms.length,
+      ncCR: kpi.ncCR,
+      ncMA: kpi.ncMA,
+      ncMi: kpi.ncMi,
+      totalNc: kpi.totalNC,
+      replyCR: 0,
+      replyMA: kpi.avgReplyDaysMA,
+      replyMi: kpi.avgReplyDaysMi,
+      avgReportDays: kpi.avgReportDays,
+      avgReplyDaysAll,
+      hasCrData,
+      avgScoreBefore: kpi.avgScoreBefore,
+      avgScoreAfter: kpi.avgScoreAfter,
+      hasSource,
+      hasData:
+        (kpi.auditedFarms || kpi.totalFarms) > 0 ||
+        kpi.totalNC > 0 ||
+        kpi.avgReplyDaysMA > 0 ||
+        kpi.avgReplyDaysMi > 0 ||
+        kpi.avgScoreBefore > 0,
+    };
+  };
+
   if (!rawCard) {
+    if (hasFallbackSource) {
+      return buildFromKpi(fallbackKpi, true);
+    }
     return {
       supportsBreedSplit: false,
       farmCount: 0,
-      ncCR: null,
+      ncCR: 0,
       ncMA: 0,
       ncMi: 0,
       totalNc: 0,
-      replyCR: null,
+      replyCR: 0,
       replyMA: 0,
       replyMi: 0,
+      avgReportDays: 0,
+      avgReplyDaysAll: 0,
+      hasCrData: false,
       avgScoreBefore: 0,
       avgScoreAfter: 0,
       hasSource: false,
@@ -803,7 +1105,6 @@ function normalizeSingleCard(
   if (records && (isTimeFiltered || records.length > 0)) {
     const validRecords = records.filter((r) => {
       if (isTimeFiltered) return comparisonRecordMatchesTimeFilter(r, filters);
-      // Still exclude Jan 1-3, 2027 records when unfiltered if they carry dates
       const dates = [
         parseLocalDate(r.auditDate),
         parseLocalDate(r.reportSentDate),
@@ -815,6 +1116,10 @@ function normalizeSingleCard(
       return true;
     });
 
+    const hasExplicitCr = validRecords.some(
+      (r) => (r.nc?.CR !== undefined && r.nc?.CR !== null) || (r.ncCR !== undefined && r.ncCR !== null)
+    );
+    const ncCR = validRecords.reduce((s, r) => s + toFiniteNumber(r.nc?.CR ?? r.ncCR, 0), 0);
     const ncMA = validRecords.reduce((s, r) => s + toFiniteNumber(r.nc?.MA ?? r.ncMA, 0), 0);
     const ncMi = validRecords.reduce((s, r) => s + toFiniteNumber(r.nc?.Mi ?? r.ncMi, 0), 0);
     const explicitTotal = validRecords.reduce(
@@ -822,26 +1127,35 @@ function normalizeSingleCard(
         s +
         toFiniteNumber(
           r.nc?.total,
-          toFiniteNumber(r.nc?.MA ?? r.ncMA, 0) + toFiniteNumber(r.nc?.Mi ?? r.ncMi, 0)
+          toFiniteNumber(r.nc?.CR ?? r.ncCR, 0) +
+            toFiniteNumber(r.nc?.MA ?? r.ncMA, 0) +
+            toFiniteNumber(r.nc?.Mi ?? r.ncMi, 0)
         ),
       0
     );
-    const totalNc = explicitTotal > 0 ? explicitTotal : ncMA + ncMi;
+    const totalNc = explicitTotal > 0 ? explicitTotal : ncCR + ncMA + ncMi;
+    const replyCR = avgPositiveNumbers(validRecords.map((r) => r.replyDays?.CR ?? r.replyDaysCR));
+    const replyMA = avgPositiveNumbers(validRecords.map((r) => r.replyDays?.MA ?? r.replyDaysMA));
+    const replyMi = avgPositiveNumbers(validRecords.map((r) => r.replyDays?.Mi ?? r.replyDaysMi));
+    const avgReplyDaysAll = avgPositiveNumbers([replyCR, replyMA, replyMi]);
 
     return {
       title: rawCard.title,
       subtitle: rawCard.subtitle,
       supportsBreedSplit: false,
       farmCount: validRecords.length,
-      ncCR: null,
+      ncCR,
       ncMA,
       ncMi,
       totalNc,
-      replyCR: null,
-      replyMA: avgPositiveNumbers(validRecords.map((r) => r.replyDays?.MA ?? r.replyDaysMA)),
-      replyMi: avgPositiveNumbers(validRecords.map((r) => r.replyDays?.Mi ?? r.replyDaysMi)),
-      avgScoreBefore: avgPositiveNumbers(validRecords.map((r) => r.scoreBefore)),
-      avgScoreAfter: avgPositiveNumbers(validRecords.map((r) => r.scoreAfter)),
+      replyCR,
+      replyMA,
+      replyMi,
+      avgReportDays: replyCR,
+      avgReplyDaysAll,
+      hasCrData: hasExplicitCr || ncCR > 0 || replyCR > 0,
+      avgScoreBefore: avgPositiveNumbers(validRecords.map((r) => normalizeOutsourcedScore(r.scoreBefore))),
+      avgScoreAfter: avgPositiveNumbers(validRecords.map((r) => normalizeOutsourcedScore(r.scoreAfter))),
       hasSource: true,
       hasData: validRecords.length > 0 || totalNc > 0,
     };
@@ -850,32 +1164,48 @@ function normalizeSingleCard(
   // Pre-aggregated response (no records array)
   const ncSource = rawCard.ncBreakdown || rawCard.nc || rawCard.ncCount;
   const replySource = rawCard.avgReplyDays || rawCard.replyDays;
-  const ncMA = toFiniteNumber(ncSource?.MA, 0);
-  const ncMi = toFiniteNumber(ncSource?.Mi, 0);
-  const totalNc = toFiniteNumber(rawCard.totalNc ?? ncSource?.total, ncMA + ncMi);
+  const hasExplicitCr =
+    rawCard.hasCr === true ||
+    (ncSource?.CR !== undefined && ncSource?.CR !== null) ||
+    (replySource?.CR !== undefined && replySource?.CR !== null);
+  const ncCR = toFiniteNumber(ncSource?.CR, fallbackKpi.ncCR);
+  const ncMA = toFiniteNumber(ncSource?.MA, fallbackKpi.ncMA);
+  const ncMi = toFiniteNumber(ncSource?.Mi, fallbackKpi.ncMi);
+  const totalNc = toFiniteNumber(
+    rawCard.totalNc ?? ncSource?.total,
+    ncCR + ncMA + ncMi || fallbackKpi.totalNC
+  );
   const farmCount = toFiniteNumber(
     rawCard.filteredFarmCount ?? rawCard.farmCount ?? rawCard.auditedFarms ?? rawCard.totalFarms,
-    0
+    fallbackKpi.auditedFarms || fallbackKpi.totalFarms
   );
-  const replyMA = Number(toFiniteNumber(replySource?.MA, 0).toFixed(1));
-  const replyMi = Number(toFiniteNumber(replySource?.Mi, 0).toFixed(1));
+  const replyCR = Number(toFiniteNumber(replySource?.CR, 0).toFixed(1));
+  const replyMA = Number(toFiniteNumber(replySource?.MA, fallbackKpi.avgReplyDaysMA).toFixed(1));
+  const replyMi = Number(toFiniteNumber(replySource?.Mi, fallbackKpi.avgReplyDaysMi).toFixed(1));
+  const avgReportDays = fallbackKpi.avgReportDays || replyCR;
+  const avgReplyDaysAll = avgPositiveNumbers([replyCR, replyMA, replyMi]);
+  const avgScoreBefore = normalizeOutsourcedScore(rawCard.avgScoreBefore ?? fallbackKpi.avgScoreBefore);
+  const avgScoreAfter = normalizeOutsourcedScore(rawCard.avgScoreAfter ?? fallbackKpi.avgScoreAfter);
 
   return {
     title: rawCard.title,
     subtitle: rawCard.subtitle,
     supportsBreedSplit: false,
     farmCount,
-    ncCR: null,
+    ncCR,
     ncMA,
     ncMi,
     totalNc,
-    replyCR: null,
+    replyCR,
     replyMA,
     replyMi,
-    avgScoreBefore: Number(toFiniteNumber(rawCard.avgScoreBefore, 0).toFixed(1)),
-    avgScoreAfter: Number(toFiniteNumber(rawCard.avgScoreAfter, 0).toFixed(1)),
+    avgReportDays,
+    avgReplyDaysAll,
+    hasCrData: hasExplicitCr || ncCR > 0 || replyCR > 0,
+    avgScoreBefore,
+    avgScoreAfter,
     hasSource: true,
-    hasData: farmCount > 0 || totalNc > 0 || replyMA > 0 || replyMi > 0,
+    hasData: farmCount > 0 || totalNc > 0 || replyMA > 0 || replyMi > 0 || avgScoreBefore > 0,
   };
 }
 
@@ -1275,6 +1605,21 @@ export function computeFilteredQmsData(
     isTimeFiltered
   );
 
+  const preStockingNormalized = normalizeOutsourcedGroup(
+    raw.preStockingFarms,
+    raw.comparisonCards?.preStocking?.records,
+    'preStocking',
+    filters,
+    isTimeFiltered
+  );
+  const newIntakeNormalized = normalizeOutsourcedGroup(
+    raw.newIntakeFarms,
+    raw.comparisonCards?.newIntake?.records,
+    'newIntake',
+    filters,
+    isTimeFiltered
+  );
+
   const comparisonCards: NormalizedComparisonCards = {
     concentrated: normalizeConcentratedCard(
       raw.comparisonCards?.concentrated,
@@ -1285,11 +1630,17 @@ export function computeFilteredQmsData(
     ),
     preStocking: normalizeSingleCard(
       raw.comparisonCards?.preStocking,
+      preStockingNormalized.farms,
+      preStockingNormalized.kpi,
+      preStockingNormalized.hasSource,
       filters,
       isTimeFiltered
     ),
     newIntake: normalizeSingleCard(
       raw.comparisonCards?.newIntake,
+      newIntakeNormalized.farms,
+      newIntakeNormalized.kpi,
+      newIntakeNormalized.hasSource,
       filters,
       isTimeFiltered
     ),
@@ -1324,6 +1675,11 @@ export function computeFilteredQmsData(
     breederGroupMetrics,
     finisherGroupMetrics,
     comparisonCards,
+    preStockingFarms: preStockingNormalized.farms,
+    newIntakeFarms: newIntakeNormalized.farms,
+    preStockingKpi: preStockingNormalized.kpi,
+    newIntakeKpi: newIntakeNormalized.kpi,
+    hasOutsourcedSource: preStockingNormalized.hasSource || newIntakeNormalized.hasSource,
     filteredGcnRecords,
     gcnSummary,
     gcnValidCompliancePct,
