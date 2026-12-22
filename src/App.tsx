@@ -7,12 +7,103 @@ import { AnnualPlanView } from './components/AnnualPlanView';
 import { IqaCarView } from './components/IqaCarView';
 import { ClausesAnalysisView } from './components/ClausesAnalysisView';
 import { GcnCertificatesView } from './components/GcnCertificatesView';
-import { DEFAULT_API_URL, DEFAULT_SHEET_URL, FALLBACK_QMS_DATA } from './data/fallbackData';
+import { DEFAULT_API_URL, DEFAULT_SHEET_URL } from './data/fallbackData';
 import { buildQmsApiUrl, computeFilteredQmsData } from './utils/qmsFilters';
 import { GcnStatusFilter, GlobalFilters, NavTab, QmsApiPayload } from './types/qms';
 import { Language } from './i18n/translations';
 
 const LANG_STORAGE_KEY = 'qms_vn_2027_lang';
+
+const EMPTY_QMS_DATA: QmsApiPayload = {
+  status: 'loading',
+  updatedAt: '',
+  meta: {
+    title: 'QMS VN 2027',
+    weekly: 'WEEKLY 1/52',
+    spreadsheetUrl: DEFAULT_SHEET_URL,
+  },
+  annualPlan: {
+    items: [],
+    monthlyTotals: [],
+    picSummary: [],
+  },
+  iqaSummary: {
+    totalFarms: 0,
+    auditedFarms: 0,
+    remainingFarms: 0,
+    respondedFarms: 0,
+    unrespondedFarms: 0,
+    ncBreakdown: { CR: 0, MA: 0, Mi: 0, total: 0 },
+    avgReplyDays: { CR: 0, MA: 0, Mi: 0 },
+    clauses: [],
+  },
+  breederFarms: {
+    groupLabel: 'Breeder',
+    kpi: {
+      totalFarms: 0,
+      auditedFarms: 0,
+      remainingFarms: 0,
+      respondedFarms: 0,
+      unrespondedFarms: 0,
+      ncCR: 0,
+      ncMA: 0,
+      ncMi: 0,
+      avgScoreBefore: 0,
+      avgScoreAfter: 0,
+    },
+    farms: [],
+    gradeCounts: { A: 0, B: 0, C: 0, D: 0, F: 0 },
+  },
+  finisherFarms: {
+    groupLabel: 'Finisher',
+    kpi: {
+      totalFarms: 0,
+      auditedFarms: 0,
+      remainingFarms: 0,
+      respondedFarms: 0,
+      unrespondedFarms: 0,
+      ncCR: 0,
+      ncMA: 0,
+      ncMi: 0,
+      avgScoreBefore: 0,
+      avgScoreAfter: 0,
+    },
+    farms: [],
+    gradeCounts: { A: 0, B: 0, C: 0, D: 0, F: 0 },
+  },
+  gcnCertificates: {
+    summary: {
+      totalFarms: 0,
+      validOver1Yr: 0,
+      expiring6to12m: 0,
+      expiringUnder6m: 0,
+      expiredCount: 0,
+      missingCert: 0,
+      outdated6mUpdate: 0,
+    },
+    records: [],
+  },
+};
+
+function appendCacheBuster(urlStr: string): string {
+  const ts = String(Date.now());
+  try {
+    const url = new URL(urlStr);
+    url.searchParams.set('_t', ts);
+    return url.toString();
+  } catch {
+    return `${urlStr}${urlStr.includes('?') ? '&' : '?'}_t=${ts}`;
+  }
+}
+
+function makeRequestKey(
+  targetUrl: string,
+  timeParams?: Pick<GlobalFilters, 'weekFilter' | 'dateFrom' | 'dateTo'>
+): string {
+  return `${targetUrl}|${timeParams?.weekFilter ?? 'all'}|${timeParams?.dateFrom ?? ''}|${
+    timeParams?.dateTo ?? ''
+  }`;
+}
 
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
@@ -44,13 +135,16 @@ export default function App() {
   const [iqaGradeFilter, setIqaGradeFilter] = useState<string>('all');
 
   const [apiUrl, setApiUrl] = useState<string>(DEFAULT_API_URL);
-  const [rawData, setRawData] = useState<QmsApiPayload>(FALLBACK_QMS_DATA);
+  const [rawData, setRawData] = useState<QmsApiPayload>(EMPTY_QMS_DATA);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const fetchSeqRef = useRef(0);
+  const inFlightKeyRef = useRef<string>('');
+  const lastFetchedKeyRef = useRef<string>('');
+  const lastFetchedAtRef = useRef<number>(0);
 
   const [filters, setFilters] = useState<GlobalFilters>({
     farmGroup: 'all',
-    weekly: FALLBACK_QMS_DATA.meta.weekly || 'WEEKLY 1/52',
+    weekly: 'WEEKLY 1/52',
     weekFilter: 'all',
     dateFrom: '',
     dateTo: '',
@@ -59,15 +153,24 @@ export default function App() {
   const fetchQmsData = useCallback(
     async (
       targetUrl: string,
-      timeParams?: Pick<GlobalFilters, 'weekFilter' | 'dateFrom' | 'dateTo'>
+      timeParams?: Pick<GlobalFilters, 'weekFilter' | 'dateFrom' | 'dateTo'>,
+      force = false
     ) => {
+      const reqKey = makeRequestKey(targetUrl, timeParams);
+      if (!force && inFlightKeyRef.current === reqKey) {
+        return;
+      }
+
       const requestId = ++fetchSeqRef.current;
-      const finalUrl = timeParams ? buildQmsApiUrl(targetUrl, timeParams) : targetUrl;
+      inFlightKeyRef.current = reqKey;
+      const baseFinalUrl = timeParams ? buildQmsApiUrl(targetUrl, timeParams) : targetUrl;
+      const finalUrl = appendCacheBuster(baseFinalUrl);
       setIsSyncing(true);
       try {
         const response = await fetch(finalUrl, {
           method: 'GET',
           redirect: 'follow',
+          cache: 'no-store',
         });
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);
@@ -76,17 +179,22 @@ export default function App() {
         if (requestId !== fetchSeqRef.current) return;
         if (json && json.annualPlan && json.iqaSummary && json.gcnCertificates) {
           setRawData(json);
+          lastFetchedKeyRef.current = reqKey;
+          lastFetchedAtRef.current = Date.now();
           if (json.meta?.weekly) {
-            setFilters((prev) => ({ ...prev, weekly: json.meta.weekly }));
+            setFilters((prev) =>
+              prev.weekly === json.meta.weekly ? prev : { ...prev, weekly: json.meta.weekly }
+            );
           }
         } else {
           throw new Error('Invalid QMS API payload');
         }
       } catch {
         if (requestId !== fetchSeqRef.current) return;
-        setRawData((prev) => prev || FALLBACK_QMS_DATA);
+        // Never fall back to stale cached/static data
       } finally {
         if (requestId === fetchSeqRef.current) {
+          inFlightKeyRef.current = '';
           setIsSyncing(false);
         }
       }
@@ -94,13 +202,26 @@ export default function App() {
     []
   );
 
+  // Pre-fetch fresh uncached data immediately on app load so login is instant with no stale cache
   useEffect(() => {
-    if (isAuthenticated) {
-      fetchQmsData(apiUrl, {
-        weekFilter: filters.weekFilter,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-      });
+    const timeParams = {
+      weekFilter: filters.weekFilter,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+    };
+    const reqKey = makeRequestKey(apiUrl, timeParams);
+    const isFresh =
+      lastFetchedKeyRef.current === reqKey && Date.now() - lastFetchedAtRef.current < 5000;
+
+    if (!isAuthenticated) {
+      if (lastFetchedKeyRef.current !== reqKey && inFlightKeyRef.current !== reqKey) {
+        fetchQmsData(apiUrl, timeParams);
+      }
+      return;
+    }
+
+    if (!isFresh) {
+      fetchQmsData(apiUrl, timeParams);
     }
   }, [
     isAuthenticated,
@@ -139,18 +260,28 @@ export default function App() {
   const handleSaveApiUrl = useCallback(
     (newUrl: string) => {
       setApiUrl(newUrl);
-      fetchQmsData(newUrl, {
-        weekFilter: filters.weekFilter,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-      });
+      fetchQmsData(
+        newUrl,
+        {
+          weekFilter: filters.weekFilter,
+          dateFrom: filters.dateFrom,
+          dateTo: filters.dateTo,
+        },
+        true
+      );
     },
     [fetchQmsData, filters.weekFilter, filters.dateFrom, filters.dateTo]
   );
 
   const handleLogout = useCallback(() => {
+    fetchSeqRef.current += 1;
+    inFlightKeyRef.current = '';
+    setIsSyncing(false);
     setIsAuthenticated(false);
     setActiveTab('overview');
+    setRawData(EMPTY_QMS_DATA);
+    lastFetchedKeyRef.current = '';
+    lastFetchedAtRef.current = 0;
   }, []);
 
   return (
@@ -182,11 +313,15 @@ export default function App() {
             apiUrl={apiUrl}
             sheetUrl={rawData.meta?.spreadsheetUrl || DEFAULT_SHEET_URL}
             onRefresh={() =>
-              fetchQmsData(apiUrl, {
-                weekFilter: filters.weekFilter,
-                dateFrom: filters.dateFrom,
-                dateTo: filters.dateTo,
-              })
+              fetchQmsData(
+                apiUrl,
+                {
+                  weekFilter: filters.weekFilter,
+                  dateFrom: filters.dateFrom,
+                  dateTo: filters.dateTo,
+                },
+                true
+              )
             }
             onSaveApiUrl={handleSaveApiUrl}
             onLogout={handleLogout}

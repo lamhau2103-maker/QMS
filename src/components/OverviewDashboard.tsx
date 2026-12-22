@@ -444,6 +444,24 @@ const Widget2IqaBeforeAfter = memo<Widget2Props>(
   }
 );
 
+function getMonth2027DateRange(monthNum: number): {
+  from: string;
+  to: string;
+  labelRange: string;
+} {
+  const safeMonth = Math.max(1, Math.min(12, Math.floor(monthNum)));
+  const mm = String(safeMonth).padStart(2, '0');
+  const startDay = safeMonth === 1 ? 4 : 1;
+  const lastDay = new Date(2027, safeMonth, 0).getDate();
+  const ddStart = String(startDay).padStart(2, '0');
+  const ddEnd = String(lastDay).padStart(2, '0');
+  return {
+    from: `2027-${mm}-${ddStart}`,
+    to: `2027-${mm}-${ddEnd}`,
+    labelRange: `${ddStart}/${mm}–${ddEnd}/${mm}`,
+  };
+}
+
 interface Widget3Props {
   isExpanded: boolean;
   t: (typeof TRANSLATIONS)[Language]['overview'];
@@ -457,7 +475,7 @@ interface Widget3Props {
   highlightDateMap: Map<string, 'car' | 'gcn'>;
   priorityAlerts: PriorityAlertsSummary;
   onChangeWeekFilter: (val: 'all' | number) => void;
-  onChangeDateFilter: (dateVal: string) => void;
+  onChangeMonthFilter: (monthVal: 'all' | number) => void;
   onOpenPriorityModal: () => void;
   onSelectCalendarDate: (dateKey: string) => void;
 }
@@ -476,12 +494,12 @@ const Widget3QuickCalendar = memo<Widget3Props>(
     highlightDateMap,
     priorityAlerts,
     onChangeWeekFilter,
-    onChangeDateFilter,
+    onChangeMonthFilter,
     onOpenPriorityModal,
     onSelectCalendarDate,
   }) => {
-    const [controlMode, setControlMode] = useState<'week' | 'date'>(() =>
-      weekFilter === 'all' && (dateFrom || dateTo) ? 'date' : 'week'
+    const [controlMode, setControlMode] = useState<'week' | 'month'>(() =>
+      weekFilter === 'all' && (dateFrom || dateTo) ? 'month' : 'week'
     );
     const [viewYear, setViewYear] = useState<number>(() => {
       if (typeof weekFilter === 'number') {
@@ -498,7 +516,7 @@ const Widget3QuickCalendar = memo<Widget3Props>(
       return d ? d.getMonth() : 0;
     });
 
-    // Automatically jump calendar view & control mode when global week/date filters change
+    // Automatically jump calendar view & control mode when global week/month/date filters change
     useEffect(() => {
       if (typeof weekFilter === 'number' && Number.isFinite(weekFilter)) {
         const { start } = getWeek2027DateRange(weekFilter);
@@ -513,7 +531,7 @@ const Widget3QuickCalendar = memo<Widget3Props>(
       if (anchor) {
         setViewYear(anchor.getFullYear());
         setViewMonth(anchor.getMonth());
-        setControlMode('date');
+        setControlMode('month');
       }
     }, [weekFilter, dateFrom, dateTo]);
 
@@ -529,6 +547,31 @@ const Widget3QuickCalendar = memo<Widget3Props>(
         }),
       [weekPrefix]
     );
+
+    const monthOpts = useMemo(
+      () =>
+        Array.from({ length: 12 }, (_, idx) => {
+          const m = idx + 1;
+          const range = getMonth2027DateRange(m);
+          return {
+            value: m,
+            from: range.from,
+            to: range.to,
+            label: `${t.w3MonthPrefix} ${String(m).padStart(2, '0')}/2027 (${range.labelRange})`,
+          };
+        }),
+      [t.w3MonthPrefix]
+    );
+
+    const selectedMonthValue = useMemo(() => {
+      if (weekFilter !== 'all' || (!dateFrom && !dateTo)) return 'all';
+      const match = monthOpts.find(
+        (m) =>
+          (dateFrom === m.from && dateTo === m.to) ||
+          (m.value === 1 && dateFrom === '2027-01-01' && dateTo === m.to)
+      );
+      return match ? String(match.value) : 'all';
+    }, [weekFilter, dateFrom, dateTo, monthOpts]);
 
     // Selected time range for highlighting exact days on the calendar grid
     const activeRange = useMemo<{ startKey: string; endKey: string } | null>(() => {
@@ -622,14 +665,14 @@ const Widget3QuickCalendar = memo<Widget3Props>(
               </button>
               <button
                 type="button"
-                onClick={() => setControlMode('date')}
+                onClick={() => setControlMode('month')}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  controlMode === 'date'
+                  controlMode === 'month'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {t.w3ModeDate}
+                {t.w3ModeMonth}
               </button>
             </div>
 
@@ -651,26 +694,22 @@ const Widget3QuickCalendar = memo<Widget3Props>(
                 ))}
               </select>
             ) : (
-              <div className="flex-1 min-w-0 flex items-center gap-1">
-                <input
-                  type="date"
-                  value={dateFrom || dateTo || ''}
-                  onChange={(e) => onChangeDateFilter(e.target.value)}
-                  aria-label={t.w3ModeDate}
-                  className="flex-1 min-w-0 h-8.5 px-2.5 rounded-xl bg-white/85 border border-slate-200/80 text-xs font-semibold text-slate-800 font-mono-num focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
-                />
-                {(dateFrom || dateTo) && (
-                  <button
-                    type="button"
-                    onClick={() => onChangeDateFilter('')}
-                    title={t.w3ClearDate}
-                    aria-label={t.w3ClearDate}
-                    className="h-8.5 w-8.5 rounded-xl bg-white/85 border border-slate-200/80 text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              <select
+                value={selectedMonthValue}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  onChangeMonthFilter(v === 'all' ? 'all' : Number(v));
+                }}
+                aria-label={t.w3AllMonths}
+                className="flex-1 min-w-0 h-8.5 px-2.5 rounded-xl bg-white/85 border border-slate-200/80 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+              >
+                <option value="all">{t.w3AllMonths}</option>
+                {monthOpts.map((m) => (
+                  <option key={m.value} value={String(m.value)}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
         </div>
@@ -2847,13 +2886,15 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       ),
     [onUpdateFilter]
   );
-  const handleChangeDateFilter = useCallback(
-    (dateVal: string) =>
-      onUpdateFilter(
-        dateVal
-          ? { weekFilter: 'all', dateFrom: dateVal, dateTo: dateVal }
-          : { dateFrom: '', dateTo: '' }
-      ),
+  const handleChangeMonthFilter = useCallback(
+    (monthVal: 'all' | number) => {
+      if (monthVal === 'all') {
+        onUpdateFilter({ dateFrom: '', dateTo: '' });
+        return;
+      }
+      const { from, to } = getMonth2027DateRange(monthVal);
+      onUpdateFilter({ weekFilter: 'all', dateFrom: from, dateTo: to });
+    },
     [onUpdateFilter]
   );
 
@@ -3277,7 +3318,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             highlightDateMap={highlightDateMap}
             priorityAlerts={data.priorityAlerts}
             onChangeWeekFilter={handleChangeWeekFilter}
-            onChangeDateFilter={handleChangeDateFilter}
+            onChangeMonthFilter={handleChangeMonthFilter}
             onOpenPriorityModal={handleOpenPriorityModal}
             onSelectCalendarDate={handleSelectCalendarDate}
           />
