@@ -195,19 +195,19 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
   const scoreChartData = useMemo(
     () =>
       activeFarms.map((f) => ({
-        shortName: formatChartFarmLabel(f, 20),
-        fullName: `${f.farmName} (${formatDisplayDate(f.auditDate)})`,
+        shortName: shortenFarmLabel(f.farmName, 22),
+        fullName: `${f.farmName} · ${f.sourceGroup === 'preStocking' ? t.sourceBadgePre : t.sourceBadgeNew} (${formatDisplayDate(f.auditDate)})`,
         before: f.scoreBefore,
         after: f.scoreAfter,
       })),
-    [activeFarms, sourceFilter, t.sourceBadgePre, t.sourceBadgeNew]
+    [activeFarms, t.sourceBadgePre, t.sourceBadgeNew]
   );
 
   const ncChartData = useMemo(
     () =>
       activeFarms.map((f) => ({
-        shortName: formatChartFarmLabel(f, 20),
-        fullName: `${f.farmName} (${formatDisplayDate(f.auditDate)})`,
+        shortName: shortenFarmLabel(f.farmName, 22),
+        fullName: `${f.farmName} · ${f.sourceGroup === 'preStocking' ? t.sourceBadgePre : t.sourceBadgeNew} (${formatDisplayDate(f.auditDate)})`,
         CR: f.nc.CR,
         MA: f.nc.MA,
         Mi: f.nc.Mi,
@@ -217,7 +217,7 @@ export const OutsourcedFarmsView: React.FC<OutsourcedFarmsViewProps> = ({ lang, 
         c4: f.clauses[3],
         c5: f.clauses[4],
       })),
-    [activeFarms, sourceFilter, t.sourceBadgePre, t.sourceBadgeNew]
+    [activeFarms, t.sourceBadgePre, t.sourceBadgeNew]
   );
 
   const replyChartData = useMemo(
